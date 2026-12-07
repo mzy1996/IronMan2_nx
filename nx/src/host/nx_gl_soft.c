@@ -253,6 +253,7 @@ void glRotatef(GLfloat ang, GLfloat x, GLfloat y, GLfloat z) {
 
 // ---------------------------------------------------------------- state
 void glViewport(GLint x, GLint y, GLsizei w, GLsizei h) {
+    { static int d; if (d < 8) { d++; nx_logf("[GLSOFT] glViewport(%d,%d,%d,%d)", x, y, w, h); } }
     g_viewport[0] = x, g_viewport[1] = y, g_viewport[2] = w, g_viewport[3] = h;
     if (w > 0 && h > 0 && w <= FB_MAX && h <= FB_MAX && (w > g_fbw || h > g_fbh)) {
         g_fbw = w, g_fbh = h; // grow the target to the largest viewport seen

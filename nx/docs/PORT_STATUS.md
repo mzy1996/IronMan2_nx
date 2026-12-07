@@ -2028,3 +2028,27 @@ Under row-major semantics the same product would end with `M[15] = 1`.
 
 Next: settle Irrlicht's `matrix4` layout from its own code in the image (the `buildProjectionMatrix*`
 and `operator*` implementations) and match it in the guest's `glLoadMatrixf` wrapper.
+
+### Round 83 - the short-vector semantics are confirmed; a white frame appears when they are changed
+
+Per the ARM ARM ("the FPSCR.Stride field controls the increment between the registers") all three
+operands of a VFP vector operation advance by the element index, which is what the interpreter already
+does (`vm + i * stride`), and what `sv_mla_probe` asserts (s0={1,2,3,4}, s4={10,20,30,40}, vmul then
+vmla into s16 gives (20,80,180,320)).  So Vm advancing is correct and the implementation was left as it
+was.
+
+The experiment was still informative: with `Vm` held fixed the game changes behaviour completely - it
+stops calling `glLoadMatrixf` for the 2D projection altogether and the dumped frame is no longer black
+but **white** (`254,254,254` over the whole blit area, black bars at the sides), i.e. the menu's
+background reaches the screen for the first time.  That confirms two things:
+
+* the projection is the last blocker between the port and a real picture, and
+* the game does have content to draw once a usable projection is in effect.
+
+Since holding `Vm` fixed contradicts the ISA it was reverted (the differential suite is green again),
+and the discrepancy is recorded as the open question: the block at `0x28d678` and the matrices it is
+given are mutually consistent only under a layout assumption we have not identified yet.
+
+Next session should compare against Irrlicht's own `matrix4::operator*` source for this fork rather than
+reasoning from the disassembly, and check whether the game's `CMatrix4` is stored row-major while the
+GL driver is expected to transpose.
