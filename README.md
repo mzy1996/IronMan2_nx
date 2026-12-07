@@ -23,10 +23,11 @@ nx/data/              generated from the IPA by nx_slice.py (not committed: IPA-
 ## Status (short)
 
 The interpreter, the ARM32 guest runtime, the syscall layer, the Mach-O loader (Vita-proven
-rebase/binds tables), ObjC registration, 297 constructors, the game's `main()`, threads, the run loop
-and **the first real GL draws** all work. Current blocker: the game's state machine never leaves
-"no current state", so the per-frame timer callback returns immediately (see
-[`nx/docs/PORT_STATUS.md`](nx/docs/PORT_STATUS.md), "Round 40").
+rebase/binds tables), ObjC registration, 297 constructors, the game's `main()`, threads, the UI run
+loop and **the game's own frame loop** all run: `ApplicationImpl::Update` -> `Game::DoFrame` ->
+`FrameUpdate` + `FrameRender` execute hundreds of times per run. Current blocker: the game state stays
+in id 3 (which draws nothing) and the EAGL present is only issued twice at startup, so frames/draws do
+not advance (see [`nx/docs/PORT_STATUS.md`](nx/docs/PORT_STATUS.md), rounds 40-41).
 
 Still missing: the Switch platform layer (`nx_plat_switch.c`: libnx + EGL/GLES1, audren/SDL2 audio,
 pad input, `sdmc:` paths), the `.nro` build, real audio mixing, and performance work (a plain
