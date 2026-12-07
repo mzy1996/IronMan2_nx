@@ -1,8 +1,15 @@
 // OpenAL stub for the Switch port: tracks source state so the game's state machine keeps working,
 // but does not mix audio yet (documented limitation).
+//
+// Playback is *simulated* in time: a source that is playing reports AL_PLAYING until the duration of
+// its buffer(s) has elapsed and then goes back to AL_STOPPED, and AL_BUFFERS_PROCESSED advances the
+// same way.  Without that, any game code waiting for a sound to finish (menu music, a one-shot effect
+// before the next state) waits forever.
 #include <string.h>
 
 #include <AL/al.h>
+
+#include "nx_syscalls.h"
 
 #define MAX_SOURCES 256
 #define MAX_BUFFERS 1024
@@ -15,6 +22,8 @@ typedef struct {
     ALfloat gain;
     ALfloat pitch;
     ALint queued;
+    uint64_t started_us; // when alSourcePlay() was called
+    uint64_t length_us;  // simulated duration of the attached/queued data
 } src_rec;
 
 typedef struct {
@@ -49,6 +58,35 @@ static buf_rec *find_buf(ALuint id) {
     for (int i = 0; i < MAX_BUFFERS; i++)
         if (bufs[i].id == id) return &bufs[i];
     return NULL;
+}
+
+// ---------------------------------------------------------------- simulated playback clock
+static uint64_t now_us(void) { return nx_sys_time_us(); }
+
+// Duration of a buffer in microseconds, from its OpenAL format (0 if unknown).
+static uint64_t buf_us(const buf_rec *b) {
+    if (!b || !b->freq || b->size <= 0) return 0;
+    int ch = (b->fmt == AL_FORMAT_STEREO16 || b->fmt == AL_FORMAT_STEREO8) ? 2 : 1;
+    int bytes = (b->fmt == AL_FORMAT_MONO8 || b->fmt == AL_FORMAT_STEREO8) ? 1 : 2;
+    uint64_t frames = (uint64_t)b->size / (uint64_t)(ch * bytes);
+    return frames * 1000000ull / (uint64_t)b->freq;
+}
+
+// Advance a source's state to the present.  Called before any state query.
+static void src_tick(src_rec *s) {
+    if (s->state != AL_PLAYING) return;
+    uint64_t len = s->length_us;
+    if (!len) { // no duration known: assume 1 s so the state machine can still advance
+        len = 1000000ull;
+    }
+    uint64_t elapsed = now_us() - s->started_us;
+    if (elapsed < len) return;
+    if (s->looping) {
+        // Restart the loop from the current position, keeping the remainder.
+        s->started_us += (elapsed / len) * len;
+        return;
+    }
+    s->state = AL_STOPPED;
 }
 
 void alGenSources(ALsizei n, ALuint *out) {
@@ -132,7 +170,16 @@ void alGetBufferf(ALuint id, ALenum p, ALfloat *v) {
 
 void alSourcePlay(ALuint id) {
     src_rec *s = find_src(id);
-    if (s) s->state = AL_PLAYING;
+    if (!s) return;
+    // The simulated duration comes from the attached buffer, or from the queued ones.
+    uint64_t len = buf_us(find_buf((ALuint)s->buffer));
+    if (!len && s->queued > 0) {
+        for (int i = 0; i < MAX_BUFFERS; i++)
+            if (bufs[i].id) len += buf_us(&bufs[i]);
+    }
+    s->length_us = len;
+    s->started_us = now_us();
+    s->state = AL_PLAYING;
 }
 void alSourceStop(ALuint id) {
     src_rec *s = find_src(id);
@@ -187,12 +234,18 @@ void alGetSourcei(ALuint id, ALenum p, ALint *v) {
     if (!v) return;
     src_rec *s = find_src(id);
     if (!s) { *v = 0; return; }
+    src_tick(s); // advance the simulated playback so a finished sound reports AL_STOPPED
     switch (p) {
     case AL_SOURCE_STATE: *v = s->state; break;
     case AL_BUFFER: *v = s->buffer; break;
     case AL_LOOPING: *v = s->looping; break;
     case AL_BUFFERS_QUEUED: *v = s->queued; break;
-    case AL_BUFFERS_PROCESSED: *v = s->queued; break;
+    case AL_BUFFERS_PROCESSED: {
+        // Every queued buffer is consumed once the simulated playback has run out.
+        if (s->state == AL_STOPPED || s->state == AL_INITIAL) *v = s->queued;
+        else *v = 0;
+        break;
+    }
     default: *v = 0; break;
     }
 }

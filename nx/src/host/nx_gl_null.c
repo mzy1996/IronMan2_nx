@@ -171,8 +171,79 @@ void glColorTable(GLenum target, GLenum internalformat, GLsizei width, GLenum fo
 void glCompileShader(GLuint shader) {
     (void)shader;
 }
+// ---------------------------------------------------------------- texture dump (NX_TEXDUMP=1)
+// The null backend never rasterizes, so there is no framebuffer to screenshot; what it *does* see is
+// every texture the game uploads.  Dumping those gives real images out of the asset pipeline (and is
+// how you can tell a broken decode from a broken renderer).
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int texdump_enabled(void) {
+    static int v = -1;
+    if (v < 0) v = getenv("NX_TEXDUMP") ? 1 : 0;
+    return v;
+}
+
+static void texdump_write(GLenum format, GLenum type, GLsizei w, GLsizei h, const void *data, const char *kind) {
+    if (!texdump_enabled() || !data || w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
+    static int n;
+    if (n >= 48) return;
+
+    // Convert the handful of formats the game uses into RGBA8 for a PPM (P6) file.
+    unsigned char *rgba = (unsigned char *)malloc((size_t)w * (size_t)h * 4);
+    if (!rgba) return;
+    int ok = 1;
+    if (format == 0x1908 && type == 0x1401) { // GL_RGBA / GL_UNSIGNED_BYTE
+        memcpy(rgba, data, (size_t)w * (size_t)h * 4);
+    } else if (format == 0x1907 && type == 0x1401) { // GL_RGB / GL_UNSIGNED_BYTE
+        const unsigned char *s = (const unsigned char *)data;
+        for (int i = 0; i < w * h; i++) {
+            rgba[i * 4 + 0] = s[i * 3 + 0];
+            rgba[i * 4 + 1] = s[i * 3 + 1];
+            rgba[i * 4 + 2] = s[i * 3 + 2];
+            rgba[i * 4 + 3] = 255;
+        }
+    } else if (type == 0x8033) { // GL_UNSIGNED_SHORT_4_4_4_4
+        const unsigned short *s = (const unsigned short *)data;
+        for (int i = 0; i < w * h; i++) {
+            unsigned v = s[i];
+            rgba[i * 4 + 0] = (unsigned char)(((v >> 12) & 0xF) * 17);
+            rgba[i * 4 + 1] = (unsigned char)(((v >> 8) & 0xF) * 17);
+            rgba[i * 4 + 2] = (unsigned char)(((v >> 4) & 0xF) * 17);
+            rgba[i * 4 + 3] = (unsigned char)((v & 0xF) * 17);
+        }
+    } else {
+        ok = 0;
+    }
+    if (ok) {
+        char path[256];
+        snprintf(path, sizeof path, "texdump/%03d_%s_%dx%d.ppm", n, kind, (int)w, (int)h);
+        FILE *f = fopen(path, "wb");
+        if (f) {
+            fprintf(f, "P6\n%d %d\n255\n", (int)w, (int)h);
+            for (int i = 0; i < w * h; i++) fwrite(rgba + i * 4, 1, 3, f);
+            fclose(f);
+            n++;
+        }
+    }
+    free(rgba);
+}
+
 void glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data) {
-    (void)target; (void)level; (void)internalformat; (void)width; (void)height; (void)border; (void)imageSize; (void)data;
+    (void)target; (void)level; (void)internalformat; (void)border; (void)imageSize;
+    // PVRTC is compressed: dump it as a note so the count matches the log
+    if (texdump_enabled() && level == 0 && width > 0 && height > 0) {
+        static int c;
+        if (c < 8) {
+            char path[256];
+            snprintf(path, sizeof path, "texdump/pvrtc_%02d_%dx%d_%dbytes.bin", c++, (int)width, (int)height,
+                     (int)imageSize);
+            FILE *f = fopen(path, "wb");
+            if (f && data && imageSize > 0) fwrite(data, 1, (size_t)imageSize, f);
+            if (f) fclose(f);
+        }
+    }
 }
 void glCompressedTextureImage2D(GLuint texture, GLint level, GLenum internalFormat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data) {
     (void)texture; (void)level; (void)internalFormat; (void)width; (void)height; (void)border; (void)imageSize; (void)data;
@@ -884,7 +955,8 @@ void glTexImage1D(GLenum target, GLint level, GLint internalFormat, GLsizei widt
     (void)target; (void)level; (void)internalFormat; (void)width; (void)border; (void)format; (void)type; (void)data;
 }
 void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *data) {
-    (void)target; (void)level; (void)internalFormat; (void)width; (void)height; (void)border; (void)format; (void)type; (void)data;
+    (void)target; (void)internalFormat; (void)border;
+    if (level == 0) texdump_write(format, type, width, height, data, "tex");
 }
 void glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
     (void)target; (void)pname; (void)param;

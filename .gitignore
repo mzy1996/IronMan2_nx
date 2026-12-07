@@ -42,6 +42,9 @@ CMakeFiles/
 cmake_install.cmake
 compile_commands.json
 
+# ---------------------------------------------------------------- game-derived dumps
+nx/hosttest/texdump/
+
 # ---------------------------------------------------------------- logs / run output
 nx/hosttest/host_log*.txt
 nx/hosttest/run*.txt

@@ -779,6 +779,22 @@ int nx_cpu_run(Cpu *c, uint32_t fn, const uint32_t *args, int nargs) {
         if ((c->insn_count & 0xFFFFF) == 0) {
             // 1 sample per M instructions: enough for an offline histogram per thread (tpidruro).
             nx_logf("[PC] t=%08X pc=%08X lr=%08X", c->tpidruro, c->last_pc, c->r[14]);
+            { // throughput: instructions per second on this thread (NX_PERF=1)
+                extern uint64_t nx_plat_time_us(void);
+                static uint64_t t0;
+                static uint32_t n0;
+                if (getenv("NX_PERF")) {
+                    uint64_t now = nx_plat_time_us();
+                    if (!t0) t0 = now, n0 = c->insn_count;
+                    else if (now - t0 >= 5000000) {
+                        nx_logf("[PERF] t=%08X %.2f MIPS (%.1f M insn in %.1f s)", c->tpidruro,
+                                (double)(c->insn_count - n0) / (double)(now - t0),
+                                (double)(c->insn_count - n0) / 1e6, (double)(now - t0) / 1e6);
+                        t0 = now;
+                        n0 = c->insn_count;
+                    }
+                }
+            }
             { // guest return-address chain (values that look like code), for stack walking
                 char b[220];
                 int k = 0;

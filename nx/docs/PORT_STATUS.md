@@ -1210,3 +1210,31 @@ the fix.
 
 The game now spends its time in `_inflate` / `memcpy` / `memset` (loading and decompressing menu
 assets), i.e. the remaining limit is again speed rather than a logic bug.
+
+## Round 56 - reaching the Flash menu, and the first real images out of the port
+
+Two things happened:
+
+1. **The game reaches `GSFlashMenu`.** With the MCRR fix the run loop advances, the logo state's
+   counter passes the patched threshold (`[r0+12] = 24`) and `GameState::SetState` is called from
+   `GS_LogoLoad::UpdateState` (`0x127f8`). The virtual dispatch in `GameState::RenderCurrentState`
+   then shows `GSFlashMenu::RenderState` (12 dispatches in one run) instead of `GS_LogoLoad::RenderState`.
+   Frames stay at 22 because presents are driven from `-[EAGLView swapBuffers]` and the menu path does
+   not call it every frame.
+
+2. **Real images out of the asset pipeline.** `nx_gl_null.c` can now dump every texture the game
+   uploads (`NX_TEXDUMP=1` -> `texdump/*.ppm`, converted by `nx/tools/texsheet.py`). A single run
+   yields the Marvel/Gameloft copyright screen, the Gameloft logo, the Flash-menu UI atlas, the
+   character portrait atlas, the Iron Man 2 title art, the language selection screen and the
+   HUD/sprite atlases - i.e. the CgBI decode + GL upload path is verified end to end with real game
+   content. `nx/tools/status_card.py` renders a status sheet (progress, state machine, where the time
+   goes, the textures) for a given log.
+
+Note: there is still **no framebuffer screenshot**, because the host harness uses a null GL backend
+(it records calls, it does not rasterize). Getting an actual image of the game on the host needs a
+software GLES1 rasterizer (transform + texture + blend) behind `nx_gl_null.c`; on real hardware the
+Switch build already has mesa.
+
+Also in this round: the OpenAL stub now simulates playback time (`AL_SOURCE_STATE` returns
+`AL_STOPPED` when the buffer's duration has elapsed, `AL_BUFFERS_PROCESSED` advances with it) so game
+code that waits for a sound to finish cannot wait forever.
