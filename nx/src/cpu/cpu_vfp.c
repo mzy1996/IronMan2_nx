@@ -276,11 +276,12 @@ int nx_vfp_ldst(Cpu *c, uint32_t insn) {
         uint32_t rt = (insn >> 12) & 0xF, rt2 = (insn >> 16) & 0xF, op = (insn >> 20) & 1;
         // El registro D es Vm: bits 3-0 + bit 5 como bit alto (NO los bits 15-12, que son Rt).
         int vm = (int)((insn & 0xF) | (((insn >> 5) & 1) << 4));
-        uint64_t v = ((uint64_t)sbits(c, vm * 2) | ((uint64_t)sbits(c, vm * 2 + 1) << 32));
-        if (op) {
+        if (op) { // MRRC: VFP -> r[rt]:r[rt2]
+            uint64_t v = ((uint64_t)sbits(c, vm * 2) | ((uint64_t)sbits(c, vm * 2 + 1) << 32));
             c->r[rt] = (uint32_t)v;
             c->r[rt2] = (uint32_t)(v >> 32);
-        } else {
+        } else { // MCRR: r[rt]:r[rt2] -> VFP (¡no leer los registros VFP, seria una no-op!)
+            uint64_t v = ((uint64_t)c->r[rt2] << 32) | c->r[rt];
             set_s(c, vm * 2, (uint32_t)v);
             set_s(c, vm * 2 + 1, (uint32_t)(v >> 32));
         }

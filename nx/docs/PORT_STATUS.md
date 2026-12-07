@@ -1188,3 +1188,25 @@ look at: at `0x3a8634` the shift count comes out as 1 (capacity 2 -> clamped to 
 Next: watch `0x3a861c` (the value `_log2` returns) and `0x3a8630` (the int the capacity uses) on the
 same run; the argument is already right, so the remaining suspect is the `vcvt.s32.f32` / `1 << n`
 part of that basic block or the import resolving to libm's `log2` instead of the shim override.
+
+## Round 55 - MCRR (two core registers -> doubleword) was a no-op: log2() works and the menu loads
+
+`vmov dN, rA, rB` (`0xEC4x xB1x`) never loaded the core registers: the handler read the value *from* the
+VFP registers and wrote it back, so every double built in `r0:r1` stayed garbage. That was the last
+piece of the `log2` mystery (rounds 45-49): the argument arrived correctly at the call, but the shim's
+own `log2` then did `vmov d8, r2, r3` at its entry, got a stale d8, and `vcmpe.f64 d8, #0` sent it
+straight to the "x <= 0" path. With the fix (MCRR takes `r[rt]:r[rt2]`, MRRC still reads the VFP pair):
+
+    [GUEST] log2 in=401C0000.00000000
+    [GUEST] log2 out=400666B8.82D76A72     <- log2(7) = 2.8001, correct
+
+and the game moves on: the run loop returns (`cf bg_runloop fin`), the Flash menu keeps loading (more
+textures, including PVRTC `glCompressedTexImage2D ... 0x8C02`), and the HLE counter goes from
+10 frames / 18 draws to **22 frames / 35 draw calls**.
+
+A regression probe was added to the differential suite (`vmov_mcrr_probe` in `asmtest.S`: preload d8
+via VLDR, overwrite with MCRR, read back with MRRC). Verified to fail with the old code and pass with
+the fix.
+
+The game now spends its time in `_inflate` / `memcpy` / `memset` (loading and decompressing menu
+assets), i.e. the remaining limit is again speed rather than a logic bug.

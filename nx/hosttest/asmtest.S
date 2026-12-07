@@ -54,3 +54,25 @@ vmov_single_probe_odd:
     vadd.f32 s3, s3, s3
     vmov    r0, s7
     bx      lr
+
+@ MCRR/MRRC round trip: r0:r1 -> d8 -> r0:r1, returning the high word in r0.  d8 is preloaded with
+@ 1.0 through the stack (VLDR, already covered) so that an MCRR which does not read the core registers
+@ (a no-op) shows up as the preloaded value instead of the argument.
+    .global vmov_mcrr_probe
+    .type vmov_mcrr_probe, %function
+vmov_mcrr_probe:
+    push    {r2, r3}
+    sub     sp, sp, #8
+    ldr     r2, =0x3FF00000   @ 1.0 en el word alto
+    mov     r3, #0
+    str     r2, [sp, #4]
+    str     r3, [sp, #0]
+    vldr    d8, [sp]
+    add     sp, sp, #8
+    pop     {r2, r3}
+    vmov    d8, r0, r1
+    vmov    r0, r1, d8
+    mov     r0, r1
+    bx      lr
+
+    .ltorg

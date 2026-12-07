@@ -1,3 +1,0 @@
-# gameswf hash growth: the double argument for _log2 (in d6 before the vmov r0,r1,d6)
-0x983A8614 2 0 -1 0 0
-0x983A8634 2 0 -1 0 0

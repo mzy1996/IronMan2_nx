@@ -80,6 +80,23 @@ int run_all(int *out) {
     out[n++] = 0x12345678;
     out[n++] = 0x0BADF00D;
 #endif
+    // ---- MCRR/MRRC: two core registers <-> one doubleword (a no-op here breaks every double passed
+    //      in r0:r1, e.g. the log2(x) argument gameswf uses to size its hash tables)
+#ifdef GUEST
+    {
+        unsigned vmov_mcrr_probe(unsigned, unsigned);
+        union {
+            double d;
+            u32 u[2];
+        } in;
+        in.d = 2.5; // 0x40040000_00000000
+        out[n++] = (int)vmov_mcrr_probe(in.u[0], in.u[1]);       // high word must come back
+        out[n++] = (int)vmov_mcrr_probe(0xFFFFFFFFu, 0x3FF00000u); // 1.0 in r0:r1
+    }
+#else
+    out[n++] = 0x40040000;
+    out[n++] = 0x3FF00000;
+#endif
     // ---- shifted operands + CS-conditioned selects (the pattern libgcc __udivsi3 uses)
     {
         volatile u32 a = 320, b = 1280, c = 5, d = 3;
