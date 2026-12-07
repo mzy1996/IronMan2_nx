@@ -121,6 +121,12 @@ void glLoadMatrixf(const GLfloat *m) {
         if (d < 6 && m) {
             d++;
             uint32_t g = (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base;
+            // NX_WATCH_MATRIX=<n>: poner un store-watch en las 16 palabras de la n-esima matriz que se
+            // cargue, para ver que codigo la escribe en el frame siguiente.
+            if (getenv("NX_WATCH_MATRIX") && d == atoi(getenv("NX_WATCH_MATRIX"))) {
+                nx_store_watch_add(g, 10);          // m[0]\n                nx_store_watch_add(g + 60, 10);     // m[15]
+                nx_logf("[GLSOFT] store-watches en la matriz 0x%08X (16 palabras)", g);
+            }
             nx_logf("[GLSOFT] LoadMatrixf mode=%s guest=0x%08X [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
                     g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), g,
                     m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
@@ -561,6 +567,7 @@ void glEnableClientState(GLenum a) {
 }
 void glDisableClientState(GLenum a) {
     TRACE("DisableClientState 0x%04X", a);
+    if (getenv("NX_KEEPVA") && a == GL_VERTEX_ARRAY) return;  // diagnostico
           if (a == GL_VERTEX_ARRAY) g_va.on = 0;
     else if (a == GL_TEXTURE_COORD_ARRAY) g_tca.on = 0;
     else if (a == GL_COLOR_ARRAY) g_ca.on = 0;
@@ -633,6 +640,14 @@ static int fetch_vertex(int i, vtx *o) {
     for (int r = 0; r < 4; r++)
         c[r] = g_proj.m[0 * 4 + r] * mv[0] + g_proj.m[1 * 4 + r] * mv[1] + g_proj.m[2 * 4 + r] * mv[2] +
                g_proj.m[3 * 4 + r] * mv[3];
+    // El juego entrega una proyeccion cuyo w-row es cero (ver PORT_STATUS 63): en GL eso mandaria
+    // todos los vertices al infinito.  Con NX_GLFORTHW=1 se asume w=1 para poder ver el resto del
+    // pipeline (diagnostico, no semantica de GL).
+    if (fabsf(c[3]) < 1e-6f) {
+        static int hw = -1;
+        if (hw < 0) hw = getenv("NX_GLFORTHW") ? 1 : 0;
+        if (hw) c[3] = 1.0f;
+    }
     if (fabsf(c[3]) < 1e-9f) return 0;
     float ndc_x = c[0] / c[3], ndc_y = c[1] / c[3], ndc_z = c[2] / c[3];
     o->x = g_viewport[0] + (ndc_x * 0.5f + 0.5f) * g_viewport[2];
@@ -771,6 +786,7 @@ static void blend_write(int px, int py, float r, float g, float b, float a, floa
 
 static void raster_tri(const vtx *a, const vtx *b, const vtx *c) {
     float area = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
+    { static int d; if (g_fb != g_main_fb && d < 6) { d++; nx_logf("[GLSOFT] tribld (%.1f,%.1f) (%.1f,%.1f) (%.1f,%.1f) area=%.2f", a->x,a->y,b->x,b->y,c->x,c->y,area); } }
     if (fabsf(area) < 1e-6f) return;
     if (area < 0) { // keep a consistent winding
         const vtx *t = b;
@@ -830,7 +846,7 @@ static void draw_range(GLenum mode, const int *idx, int n) {
     vtx v[3];
     {
         static int d;
-        if (g_fb != g_main_fb && d < 6) {
+        if (d < 6) {
             d++;
             vtx t0;
             int ok = fetch_vertex(idx[0], &t0);

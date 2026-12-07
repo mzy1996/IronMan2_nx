@@ -1487,3 +1487,34 @@ EXCLUDE list (they are host-test only), which the `.nro` build caught.
 Next: find the matrix product - watch the 16 floats in the game right after the ortho is built and
 right after the rotation is applied, and check which of the two writes `m[15]`. The values
 `cos(90) = 4.37e-08` and `2/320` pinpoint the two operands.
+
+### Round 64 - two separate rendering blockers, both now instrumented
+
+`NX_WATCH_MATRIX=<n>` (new) arms store-watchpoints on the words of the n-th matrix the game loads, so
+the code that builds it can be identified. With it:
+
+* the projection matrix is **zeroed with memset and then only `m[0]` is written** (`0x3F800000` at
+  `pc=0x9805D19C`, inside the game); no store ever touches `m[15]`, which is why it stays 0. The other
+  non-zero entries we see at load time are therefore written by a path that runs before the watch is
+  armed, and the address is a stack slot that gets reused - so this needs a per-frame capture, not a
+  one-shot one.
+
+Two diagnostic switches were added to the rasterizer and they paid off immediately:
+
+* `NX_GLFORTHW=1` treats a zero `w` as 1 instead of dropping the vertex (explicitly *not* GL
+  semantics, a diagnostic to see the rest of the pipeline);
+* `NX_KEEPVA=1` ignores `glDisableClientState(GL_VERTEX_ARRAY)`.
+
+With both, the scene vertices finally land in screen space:
+
+    [GLSOFT] fbodraw mode=0x0004 n=6 ok0=1 v0=(319.6,152.1) ...
+    [GLSOFT] fbodraw mode=0x0005 n=4 ok0=1 v0=(160.0,240.0) ...
+    [GLSOFT] tribld  (160.0,240.0) (160.0,240.0) (160.0,240.0) area=0.00
+
+i.e. **all the vertices of a quad arrive as the same point** - the centre of a 320x480 screen, which is
+exactly the matrix translation. So the second blocker is that the vertex data the game points at is
+all zeros: either the client array was never filled, or `glVertexPointer` is receiving a VBO *offset*
+while no buffer is bound (`buf=0` in the trace) and we are reading a zero-filled region.
+
+That is the next thing to fix, and it is now cheap to see: log the guest pointer of `glVertexPointer`
+plus the buffer id and the first four vertices for the draws that target the framebuffer object.
