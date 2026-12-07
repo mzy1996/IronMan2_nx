@@ -894,8 +894,10 @@ static void draw_range(GLenum mode, const int *idx, int n) {
         for (int i = 0; i + 2 < n; i++) {
             int a = idx[i], b = idx[i + 1], c = idx[i + 2];
             if (i & 1) { int t = a; a = b; b = t; }
-            if (fetch_vertex(a, &v[0]) && fetch_vertex(b, &v[1]) && fetch_vertex(c, &v[2]))
+            if (fetch_vertex(a, &v[0]) && fetch_vertex(b, &v[1]) && fetch_vertex(c, &v[2])) {
+                { static int d; if (d < 4 && n > 8) { d++; nx_logf("[GLSOFT] strip v0=(%.1f,%.1f) v1=(%.1f,%.1f) v2=(%.1f,%.1f)", v[0].x,v[0].y,v[1].x,v[1].y,v[2].x,v[2].y); } }
                 raster_tri(&v[0], &v[1], &v[2]);
+            }
         }
     } else if (mode == GL_TRIANGLE_FAN) {
         vtx first;

@@ -1733,3 +1733,20 @@ Since the matrix is an orthographic 2D projection, `w` is meant to be 1, so the 
 What is left is inside the rasterizer: `g_tri_count` still grows by only 2 per frame, i.e. the strip
 loop in `draw_range` is not producing triangles for those calls even though `fetch_vertex` now succeeds.
 That is the last step before a picture.
+
+### Round 73 - the scene vertices all collapse to one point
+
+With the w guard fixed the strip loop is entered and every vertex is fetched, but they are all the
+same point:
+
+    [GLSOFT] strip v0=(160.0,240.0) v1=(160.0,240.0) v2=(160.0,240.0)
+
+`(160,240)` is the centre of the 320x480 target, i.e. the transform of `(0,0)`, so the client array the
+game points at holds zeros in its first elements and the strip has zero area - which is why
+`g_tri_count` (incremented after the area test) still grows by only 2 per frame.
+
+The pointer is the *same* for every draw (`0x6fffe0879590`) and the indices are the natural `0,1,2,3`,
+so the game is filling a client buffer in place and drawing ranges of it. The next thing to check is
+therefore **when that buffer is written**: a store watchpoint on its guest address will show whether the
+game fills it before each draw (and we are reading too early / from the wrong address) or never fills it
+at all.
