@@ -79,6 +79,8 @@ int main(int argc, char **argv) {
     c->tpidruro = STACK_TOP;
     fprintf(stderr, "[trace] run\n");
     { extern int g_cpu_trace; g_cpu_trace = getenv("NX_TRACE") != NULL; }
+    // Optional watchpoints (NX_WATCHES): same file format as nx/hosttest/watches.txt.
+    if (getenv("NX_WATCHES")) nx_watch_load(getenv("NX_WATCHES"));
     nx_cpu_run(c, IMAGE_ADDR, NULL, 0);
     fprintf(stderr, "[trace] fin: reason=%d pc=0x%08X insns=%llu\n", c->stop_reason, c->last_pc,
             (unsigned long long)c->insn_count);

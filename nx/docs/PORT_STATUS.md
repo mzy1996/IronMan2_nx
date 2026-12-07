@@ -1398,3 +1398,30 @@ coming from a different producer than the loop.
 
 Next: watch the guest at `0x9800053c` (loop branch) and at the store of `out[102]` to see the exact
 values of `r3`/`r1` per iteration; that will show whether the loop count or the accumulator is off.
+
+### Round 61 - watchpoints in the interpreter test, and what the game actually executes
+
+`cpu_test.c` now loads `NX_WATCHES` (same file format as the harness), so the standalone interpreter can
+be instrumented without the full host layer. The failing XOR loop was traced turn by turn with it and the
+per-iteration state looks self-consistent (`r1` walks the halfword array, `r3` accumulates), so the
+discrepancy is not a per-iteration arithmetic error - it is the *entry value* of the accumulator, which
+comes from the preceding byte loop in the same frame. That block is only wrong for some register
+allocations, which keeps pointing at a frame/addressing interaction rather than at an opcode, and it has
+been parked: it affects one diagnostic value, not the port's behaviour.
+
+A more useful census came out of looking at what the *game* executes in `__text`:
+
+    vldr 17840   vstr 8465   vmul.f32 8301   vmov 5937   vmrs 5895   vmla.f32 5412
+    vcmpe.f32 3952   vadd.f32 3925   vsub.f32 3398   vmov.f32 3176   vcmp.f32 1429
+    vcvt.f32.s32 1325   vdiv.f32 1007   vpop 961   vnmls.f32 953   vpush 941
+    vcvt.s32.f32 612   vmls.f32 611   vcvt.f64.f32 582   vcvt.f32.f64 568
+
+Two conclusions: (a) there is **no scalar-indexed VFP form** (`vmla.f32 sX, sY, sZ[i]`) in the game at
+all, so that whole class of encoding is not the zero-matrix cause; (b) the arithmetic opcodes it does
+use (VMLA/VMLS/VNMLS/VMUL/VNMUL/VADD/VSUB/VDIV/VCMP/VCVT) are the ones already implemented and tested.
+
+So the zero matrices are not explained by an unimplemented VFP opcode in the block the renderer uses.
+The remaining candidate for that specific symptom is the **short-vector blocks** (they are only
+exercised when FPSCR.LEN != 0, and the suite cannot cover them differentially); a full CMatrix4-shaped
+short-vector sequence (set LEN, `vmla` chain over s-registers, clear LEN) is the next thing to build,
+and it is the last unexplored area between the interpreter and a real frame.
