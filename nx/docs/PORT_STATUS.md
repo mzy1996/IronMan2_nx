@@ -1809,3 +1809,34 @@ x scale is zero, so no scene triangle can ever have area.  Combined with round 7
 that are allocated and cleared but never filled) the evidence points at the game being stuck before it
 fully initialises its camera/level, rather than at a GL-layer bug.  `glGetFloatv` (round 74) was a real
 bug and is fixed; the rest of the 2D pipeline now works (the present quad renders correctly).
+
+### Round 76 - the camera is configured correctly; the broken matrix is not the camera's
+
+Watching the camera setters settles it:
+
+| llamada | argumento | valor |
+|---|---|---|
+| `setFOV` | `0x3F490FDB` | 0.785398 = **45 grados** |
+| `setNearValue` | `0x3DCCCCCD` | 0.1 |
+| `setFarValue` | `0x466A6000` | 15000 |
+| `setAspectRatio` | `0x3F2AAAAB` | 0.6666 |
+
+All four are sane and all four are called, so the camera is set up properly.  With FOV = 45 the
+perspective term would be `1/tan(22.5) = 2.414`, but the matrix loaded into `GL_PROJECTION` every frame
+has `m5 = 0.00625` (which corresponds to ~179 degrees) and `m0 ~ 0`.  So **the degenerate matrix is not
+the camera projection at all**: it comes from a stack local of the game's own 2D path
+(`guest=0xA0CACE90`, identical every frame) and looks like a 2D affine transform (90-degree rotation +
+scale, `m12 = 1`, `m1 = -1`, `m5 = 0.00625 = 2/320`) pasted into a 4x4 without its last column - which is
+exactly why `m15` is 0.
+
+`glOrthof`/`glFrustumf`/`glOrthox` were re-checked and are correct (`mat_identity` leaves `m[15] = 1`),
+so the defect is in the matrix the game builds, not in the GL layer.
+
+Also added this round: `[FS] abierto <path> (<bytes>)` logs every distinct file opened successfully.
+It shows the game loads **everything it needs** - `ironmanmenu.bin`, `ironmanmenutga1..7.t`, fonts,
+`models`, `textures`, `anims`, the menu `.www` sounds - so the asset pipeline is complete and the game
+does reach its menu.
+
+State of the port: the game boots, loads all assets, runs its state machine at a plausible frame rate
+(1807 frames in 40 s), the 2D/present path renders correctly, and the only thing still missing is the
+scene's projection, which the game itself supplies malformed (zero x scale and a missing last column).

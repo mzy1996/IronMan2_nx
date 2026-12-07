@@ -140,6 +140,17 @@ uint32_t nx_sys_dispatch(Cpu *c) {
         FILE *fp = fopen(p, mode);
         if (!fp && (f & 4)) fp = fopen(p, "wb+");
         if (!fp) { nx_logf("[FS] no se puede abrir %s", p); return (uint32_t)-1; }
+        {   // Lista de ficheros abiertos con exito (una vez cada uno): sirve para ver que carga el juego.
+            static char seen[96][160];
+            static int nseen;
+            int got = 0;
+            for (int k = 0; k < nseen; k++) if (!strcmp(seen[k], p)) { got = 1; break; }
+            if (!got && nseen < 96) {
+                snprintf(seen[nseen++], sizeof seen[0], "%s", p);
+                fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
+                nx_logf("[FS] abierto %s (%ld bytes)", p, sz);
+            }
+        }
         for (int i = 0; i < MAX_FILES; i++)
             if (!g_files[i]) {
                 g_files[i] = fp;
