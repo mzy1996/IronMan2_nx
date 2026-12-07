@@ -1456,3 +1456,34 @@ hands GL zero/`-0.0` matrices. That means one of these is true and has not been 
 Next: dump, at the first `glLoadMatrixf` of a frame, the **guest pointer** and the 16 floats (not just
 four of them), plus the guest call stack - that tells whether we are reading the wrong structure or
 whether the structure really holds zeros.
+
+### Round 63 - the black frame is a degenerate projection matrix (w row = 0)
+
+Dumping the *guest pointer* and all 16 floats of every `glLoadMatrixf` (instead of four floats) finally
+showed what is happening. Three findings:
+
+1. The first three matrices the game loads come from **uninitialised stack** (`guest=0xA0CAC9D8...`,
+   values like `4.48e-44`, `-2.8e-29`). That is what produced the earlier "the game hands GL zero
+   matrices" conclusion - it was an artefact of logging only the startup calls.
+
+2. Later the game does load real data: identity matrices (`guest=0xA0C0D4AC`,
+   `[1 0 0 0 | 0 1 0 0 | 0 0 1 0 | 0 0 0 1]`) and a projection with sensible magnitudes
+   (`-0.00625` = 2/320, `319.996`, and `4.37114e-08` = **cos(90 degrees) in float**, i.e. an ortho
+   with a 90-degree rotation - the Vita port's rotation).
+
+3. But that projection has **`m[15] = 0`** together with `m[3] = m[7] = m[11] = 0`, i.e. its w row is
+   zero. In the vertex transform `w' = 0`, so every vertex maps to infinity - exactly the absurd
+   coordinates the rasterizer was rejecting (`v0=(-7637526.0,-5467601408.0)`), and therefore zero
+   pixels written into the framebuffer object (`wfbo=0`) and a black screen.
+
+So the port's remaining rendering bug is precise: **the game's projection matrix reaches GL with a
+zero w row**. For an ortho that row must be `(0, 0, 0, 1)`; the value is 0 instead, which is what you
+get when the matrix is built by multiplying an ortho (whose `m[15]` is 1) with a rotation whose last
+column was never set - or when the 16th float is simply not written.
+
+Also fixed in this round: `nx_gl_soft.c`/`nx_inflate.c` had to be added to the Switch Makefile's
+EXCLUDE list (they are host-test only), which the `.nro` build caught.
+
+Next: find the matrix product - watch the 16 floats in the game right after the ortho is built and
+right after the rotation is applied, and check which of the two writes `m[15]`. The values
+`cos(90) = 4.37e-08` and `2/320` pinpoint the two operands.

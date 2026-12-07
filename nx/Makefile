@@ -39,8 +39,9 @@ LDFLAGS     := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notd
 LIBS        := -lGLESv1_CM -lEGL -lglapi -ldrm_nouveau -lz -lnx -lstdc++ -lm
 LIBDIRS     := $(PORTLIBS) $(LIBNX)
 
-# Host-test-only sources must not be linked here (same symbols, Windows/Cygwin implementations).
-EXCLUDE     := main_host.c nx_plat_host.c nx_gl_null.c nx_gl_host.c
+# Host-test-only sources must not be linked here (same symbols, Windows/Cygwin implementations, or
+# host-only diagnostics like the software rasterizer).
+EXCLUDE     := main_host.c nx_plat_host.c nx_gl_null.c nx_gl_host.c nx_gl_soft.c nx_inflate.c
 
 #---------------------------------------------------------------------------------
 .SUFFIXES:

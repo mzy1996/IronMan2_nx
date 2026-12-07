@@ -116,6 +116,17 @@ void glMatrixMode(GLenum mode) {
 }
 void glLoadIdentity(void) { mat_identity(g_cur->m); }
 void glLoadMatrixf(const GLfloat *m) {
+    {   // Diagnostico: puntero de invitado + los 16 floats de la primera matriz de un frame.
+        static int d;
+        if (d < 6 && m) {
+            d++;
+            uint32_t g = (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base;
+            nx_logf("[GLSOFT] LoadMatrixf mode=%s guest=0x%08X [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
+                    g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), g,
+                    m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                    m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        }
+    }
     { static int d; if (d < 10) { d++; nx_logf("[GLSOFT] LoadMatrixf mode=%s m0=%.4f m5=%.4f m12=%.4f m13=%.4f m3=%.4f", g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), m[0], m[5], m[12], m[13], m[3]); } }
     memcpy(g_cur->m, m, sizeof(g_cur->m));
 }
@@ -550,7 +561,7 @@ void glEnableClientState(GLenum a) {
 }
 void glDisableClientState(GLenum a) {
     TRACE("DisableClientState 0x%04X", a);
-    if (a == GL_VERTEX_ARRAY) g_va.on = 0;
+          if (a == GL_VERTEX_ARRAY) g_va.on = 0;
     else if (a == GL_TEXTURE_COORD_ARRAY) g_tca.on = 0;
     else if (a == GL_COLOR_ARRAY) g_ca.on = 0;
 }
