@@ -1857,6 +1857,7 @@ static ns_timer *timers[MAX_TIMERS];
 static int ntimers;
 static pthread_mutex_t timer_lock = PTHREAD_MUTEX_INITIALIZER;
 static SceUID main_thread_id;
+static int g_threads_started; // para +[NSThread isMultiThreaded]
 
 static id timer_make(double ti, id target, SEL sel, id ui, int rep) {
     ns_timer *t = objc_alloc(c_NSTimer);
@@ -1992,6 +1993,21 @@ double ns_run_timers(void) {
 // (input, aceler?metro, cola main de GCD) es del principal y no es reentrante.
 static int is_main_thread(void);
 static void bg_runloop(double secs) {
+#if NX_PORT
+    // Este HLE no tiene fuentes de run loop que despierten al hilo: si el juego espera con
+    // `runUntilDate:`/`runMode:beforeDate:[NSDate distantFuture]`, honrar la fecha cuelga el hilo
+    // para siempre (en iOS lo despierta un touch/timer). Acotamos la espera a ~16 ms: el bucle del
+    // juego vuelve a entrar y los timers/eventos se procesan igual.
+    if (secs < 0 || secs > 0.016)
+        secs = 0.016;
+    { // Quien entra al run loop de un hilo secundario y con que espera (depuracion del bucle de juego).
+        static int d;
+        if (d < 24) {
+            d++;
+            l_info("bg_runloop(%.3f) desde %p", secs, __builtin_return_address(0));
+        }
+    }
+#endif
     double end = mono() + secs;
     do {
         double w = ns_run_timers(), left = end - mono();
@@ -2066,6 +2082,7 @@ static void thread_start(ns_thread *t) {
     pthread_create(&th, &a, thread_entry, objc_retain(t));
     pthread_attr_destroy(&a);
     pthread_detach(th);
+    g_threads_started++;
     l_info("NSThread -> -[%s %s]", class_getName(object_getClass(t->target)), t->sel);
 }
 static void th_detach(id cls, SEL _c, SEL sel, id target, id arg) {
@@ -2085,6 +2102,9 @@ static void th_start(ns_thread *self, SEL _c) { thread_start(self); }
 static void th_setStackSize(ns_thread *self, SEL _c, int n) { self->stack = n; }
 static int is_main_thread(void) { return sceKernelGetThreadId() == main_thread_id; }
 static int th_isMain(id x, SEL _c) { return is_main_thread(); }
+// +[NSThread isMultiThreaded]: YES desde que el juego crea su primer hilo (Cocoa lo usa para
+// decidir si puede bloquear en locks del runtime).
+static int th_isMulti(id cls, SEL _c) { return g_threads_started > 0; }
 static id th_current(id cls, SEL _c) { return cls; }
 static void th_sleep(id cls, SEL _c, double s) { sceKernelDelayThread(s > 0 ? (SceUInt)(s * 1e6) : 0); }
 static void th_sleepUntil(id cls, SEL _c, ns_date *d) {
@@ -2095,7 +2115,8 @@ static int th_setPriority(id x, SEL _c, double p) { return 1; }
 static void th_noop(id x, SEL _c) {}
 static const nmethod nsthread_c[] = {
     NM("detachNewThreadSelector:toTarget:withObject:", th_detach), NM("isMainThread", th_isMain),
-    NM("currentThread", th_current), NM("mainThread", th_current), NM("sleepForTimeInterval:", th_sleep),
+    NM("isMultiThreaded", th_isMulti), NM("currentThread", th_current), NM("mainThread", th_current),
+    NM("sleepForTimeInterval:", th_sleep),
     NM("sleepUntilDate:", th_sleepUntil), NM("setThreadPriority:", th_setPriority), NM("exit", th_noop), {0}};
 static const nmethod nsthread_i[] = {
     NM("initWithTarget:selector:object:", th_initWithTarget), NM("start", th_start), NM("setStackSize:", th_setStackSize),

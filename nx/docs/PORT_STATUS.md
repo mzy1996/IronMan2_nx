@@ -779,3 +779,49 @@ Next:
 3. `-[NSThread isMultiThreaded]` must return YES (the Vox thread already exists by then).
 4. Then the Flash menu (gameswf) load, the title screen, and the GLES2-vs-GLES1 question above.
 
+
+## Round 42 - run-loop waits clamped, `+[NSThread isMultiThreaded]`, and the exact stall frame
+
+Three HLE/port fixes:
+
+1. **`bg_runloop()` no longer honours long waits.** A secondary thread's `[NSRunLoop runUntilDate:]`
+   sleeps until the date; this HLE has no run-loop *sources* that would wake it early (on iOS a
+   touch/timer does), so a `distantFuture`/1 s wait freezes the caller. It is now clamped to ~16 ms,
+   which is enough for the engine loop to keep ticking (temporary instrumentation logs
+   `bg_runloop(secs) desde <lr>` for the first calls).
+2. **`+[NSThread isMultiThreaded]`** implemented (YES once the game has started any thread) - it was
+   an unimplemented selector returning 0.
+3. Interpreter PC samples now also dump a **guest return-address chain** (`[PC]   stk=...`), which is
+   what identified the stuck frame below.
+
+Measured effect: frames 2 -> 3, draw calls 2 -> 4 (the present path itself draws a blit quad, so a
+present shows up as +1 draw). Still stuck after that.
+
+Where it stops (from the new stack walk + ObjC message trace):
+
+    [PC] t=A0CAD000 pc=90013A5C lr=90013A28
+    [PC]   stk= 984C7884 9012FD98 90001C88 ... 980513D4 ...
+
+`0x980513D4` is the return address inside `-[AppController initDisplay]` (the `bl objc_msgSend` at
+`0x980513d0`), i.e. the game thread is inside an ObjC method called from `initDisplay` and never
+comes back. The message trace of that thread (`NX_OBJC_TRACE=1`, which now skips the UI timer) ends:
+
+    msg VoxiPodNotificationHandler [setLibraryCallback:]
+    msg MPMediaLibrary [defaultMediaLibrary]          <- unimplemented -> nil
+    msg EAGLContext [presentRenderbuffer:]
+    msg EAGLContext [presentRenderbuffer:]
+
+and nothing after. So the last thing `initDisplay` does is the audio/IPod notification setup plus one
+or two presents, and then the thread idles in a run loop (PC samples: `bg_runloop`, `ns_run_timers`,
+`mono`) without ever returning to `initDisplay`.
+
+Next (concrete):
+1. Find which of those two calls never returns: watch `0x980513b4`/`0x980513d0` with r0/r1 (receiver +
+   interned selector) and `NX_OBJC_TRACE=1`, then resolve the selector; also watch the *return*
+   address of `ea_present` (`0x900204e4` in the current shim) to confirm presents complete.
+2. `+[MPMediaLibrary defaultMediaLibrary]` returning nil may leave the Vox/iPod music subsystem
+   waiting (the trace shows `setLibraryCallback:` right before it). Consider a minimal
+   MPMediaLibrary/MPMediaQuery stub that answers empty-but-valid objects.
+3. Re-check `bg_runloop`'s `rl_run` path: `for(;;) bg_runloop(1)` (a thread parked in `[NSRunLoop
+   run]`) now spins at 16 ms - if the engine thread is the one parked there, the frame loop must be
+   driven by a timer instead; see the `-Log` of `timers:` (only the UI timer exists today).

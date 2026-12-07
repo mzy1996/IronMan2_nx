@@ -314,19 +314,13 @@ static void *lookup(objc_class *cls, SEL sel, id self) {
 
 void *objc_lookup_imp(id self, SEL sel) {
 #if NX_PORT
-    { // Muestreo de mensajes ObjC para depurar el estado del juego (NX_OBJC_TRACE=1).
+    { // Traza de mensajes ObjC (NX_OBJC_TRACE=1): primeros N, para ver por donde va el arranque.
         extern int nx_objc_trace_on(void);
         extern void nx_debug_msg(const char *cls, const char *sel);
-        static uint32_t n;
-        static int cd;
-        if (nx_objc_trace_on()) {
-            if (sel && !strcmp((const char *)sel, "mainTimer_onUpdate") && cd == 0) cd = 40;
-            if (cd > 0) {
-                cd--;
-                nx_debug_msg(class_getName(object_getClass(self)), (const char *)sel);
-            } else if ((++n % 251) == 0) {
-                nx_debug_msg(class_getName(object_getClass(self)), (const char *)sel);
-            }
+        static int n;
+        if (nx_objc_trace_on() && n < 400 && sel && strcmp((const char *)sel, "mainTimer_onUpdate")) {
+            n++;
+            nx_debug_msg(class_getName(object_getClass(self)), (const char *)sel);
         }
     }
 #endif

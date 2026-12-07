@@ -1,3 +1,0 @@
-# -[EAGLView swapBuffers] and the present it should trigger
-0x9805384C 6 0 -1 0 0
-0x900204B8 6 0 -1 0 0

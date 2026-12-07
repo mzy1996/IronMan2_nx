@@ -770,6 +770,22 @@ int nx_cpu_run(Cpu *c, uint32_t fn, const uint32_t *args, int nargs) {
         if ((c->insn_count & 0xFFFFF) == 0) {
             // 1 sample per M instructions: enough for an offline histogram per thread (tpidruro).
             nx_logf("[PC] t=%08X pc=%08X lr=%08X", c->tpidruro, c->last_pc, c->r[14]);
+            { // guest return-address chain (values that look like code), for stack walking
+                char b[220];
+                int k = 0;
+                int n = 0;
+                for (int i = 0; i < 64 && n < 10; i++) {
+                    uint32_t a = c->r[13] + (uint32_t)i * 4;
+                    if (!nx_guest_ok(a, 4)) break;
+                    uint32_t v = *(const uint32_t *)nx_guest_ptr(a);
+                    if (v >= 0x90000000u && v < 0x98507000u && (v & 1u) == 0) {
+                        k += snprintf(b + k, sizeof(b) - k, " %08X", v);
+                        n++;
+                        if (k >= (int)sizeof(b) - 12) break;
+                    }
+                }
+                if (n) nx_logf("[PC]   stk=%s", b);
+            }
             if (c->last_pc >= 0x90102400u && c->last_pc < 0x90102800u) {
                 for (int _i = 0; _i < 160; _i++) {
                     uint32_t _a = c->r[13] + (uint32_t)_i * 4;
