@@ -1624,3 +1624,45 @@ decoded short.
 
 Next: extend the ring entries with the s-registers that matter (s2, s15, s25 would be enough) so the
 instruction that loads the bad word names itself.
+
+## Round 69 - **root cause found and fixed: VLDR with a negative offset was decoded as VLDM**
+
+The register tracer (`NX_REG_TRACE=<n>`, now hooked into `set_s` so it also sees `vldr`/`vldm` writes)
+showed the same PC writing instruction words into s25 over and over:
+
+    [REG] s25 <- EE667A4A pc=982D4020
+    [REG] s25 <- 4EF08A47 pc=982D4020
+    ...
+
+`0x2d4020` holds `ED1F7BE9` = `vldr d7, [pc, #-932]`: **P=1, U=0, W=0**, i.e. a *single-register* load
+with a negative offset.  `nx_vfp_ldst` classified single-vs-multiple with `p && !u` / `p && u`, so
+`P=1,U=0,W=0` fell into the **VLDM decrement-before** branch with `nregs = imm8/2 = 233/2 = 116`.
+
+So every such `vldr` (they are everywhere: any literal pool placed *before* the instruction) loaded 116
+doubles starting 928 bytes below the literal, **overwriting s14..s244** - effectively the whole VFP
+register bank - with whatever was in that memory (code bytes, hence the "instruction words as floats").
+
+The fix classifies by **W** (bit 21), which is what actually distinguishes them:
+
+    P=1, W=0  -> VLDR/VSTR, one register, offset = +/-imm8*4 (sign from U)
+    P=0       -> VLDM/VSTM IA/DA
+    P=1, W=1  -> VLDM/VSTM DB/IB
+
+and clamps `nregs` to 32.
+
+Immediate effect on the game:
+
+| | before | after |
+|---|---|---|
+| NaN from VFP | many | **0** |
+| frames in 40 s | 22 | **1807** |
+| draw calls | 35 | **4894** |
+
+The port now actually runs the game at a plausible frame rate.  The differential suite and the inflate
+test stay green, and a regression test (`vldr_neg_probe`: a `vldr d0, [pc, #-16]` that must load a
+single double) was added so this cannot come back.
+
+Remaining for a picture: the software rasterizer still reports `wfbo=0` for the framebuffer-object pass
+even though the projection/modeview at those draws are now sane (`proj 0.0021 -0.0037 -1.0000 1.0000`,
+`mv` identity, vertices `(72,0)..(888,544)`), so the last piece is host-side, in the rasterizer's
+render-target bookkeeping, not in the interpreter.

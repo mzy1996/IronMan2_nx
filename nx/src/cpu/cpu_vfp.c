@@ -10,10 +10,33 @@
 #include "cpu_arm.h"
 
 static inline uint32_t sbits(Cpu *c, int n) { return c->s[n & 31]; }
-static inline void set_s(Cpu *c, int n, uint32_t v) { c->s[n & 31] = v; }
+static void reg_trace(Cpu *c, int n, uint32_t bits);   // definida abajo
+
+static inline void set_s(Cpu *c, int n, uint32_t v) {
+    reg_trace(c, n & 31, v);   // captura TODAS las escrituras, incluidas las cargas vldr/vldm
+    c->s[n & 31] = v;
+}
 
 static inline float sget(Cpu *c, int n) { float f; uint32_t b = sbits(c, n); memcpy(&f, &b, 4); return f; }
-static inline void sput(Cpu *c, int n, float f) { uint32_t b; memcpy(&b, &f, 4); set_s(c, n, b); }
+// NX_REG_TRACE=<n>: registra cada escritura al registro single n (pc + valor), para encontrar la
+// instruccion que introduce un valor corrupto en un calculo.
+static void reg_trace(Cpu *c, int n, uint32_t bits) {
+    static int want = -2;
+    if (want == -2) {
+        const char *e = getenv("NX_REG_TRACE");
+        want = e ? atoi(e) : -1;
+    }
+    if (want < 0 || n != want) return;
+    static int budget = 400;
+    if (budget-- <= 0) return;
+    nx_logf("[REG] s%d <- %08X pc=%08X lr=%08X", n, bits, c->last_pc, c->r[14]);
+}
+
+static inline void sput(Cpu *c, int n, float f) {
+    uint32_t b;
+    memcpy(&b, &f, 4);
+    set_s(c, n, b);
+}
 
 static inline double dget(Cpu *c, int d) {
     uint64_t b = (uint64_t)sbits(c, d * 2) | ((uint64_t)sbits(c, d * 2 + 1) << 32);
@@ -309,20 +332,26 @@ int nx_vfp_ldst(Cpu *c, uint32_t insn) {
     uint32_t base = (rn == 15) ? ((c->last_pc + 8) & ~3u) : c->r[rn];
     int nregs = 1;
     uint32_t start = base;
-    if (!p && u) {                       // VLDM/VSTM, increment after
-        nregs = (int)(imm8 / (sz ? 2 : 1));
-        start = base;
-    } else if (p && !u) {                // VLDM/VSTM, decrement before
-        nregs = (int)(imm8 / (sz ? 2 : 1));
-        start = base - (uint32_t)(step * nregs);
-    } else if (p && u) {                 // single register with offset
+    // VLDR/VSTR (un solo registro) vs VLDM/VSTM (lista).  El discriminante es W (bit 21), NO el bit U:
+    //   P=1, W=0            -> VLDR/VSTR, un registro, offset = +/-imm8*4 (signo del bit U)
+    //   P=0                 -> VLDM/VSTM IA/DA (W solo indica writeback)
+    //   P=1, W=1            -> VLDM/VSTM DB/IB
+    // Con el criterio anterior (`p && !u`) un `vldr d7,[pc,#-932]` (P=1 U=0 W=0) entraba por la rama de
+    // VLDM decrement-before con nregs = imm8/2 = 116 doubles, y sobrescribia s14..s244: praticamente
+    // todo el banco VFP.  Ese era el origen de los flotantes basura y de los NaN.
+    int is_single = (p && !w);
+    if (is_single) {
         nregs = 1;
-        start = base + imm8 * 4;
+        start = u ? base + imm8 * 4 : base - imm8 * 4;
     } else {
         nregs = (int)(imm8 / (sz ? 2 : 1));
-        start = base;
+        if (!p && u) start = base;                            // IA
+        else if (p && u) start = base + (uint32_t)step;        // IB
+        else if (!p && !u) start = base - (uint32_t)(step * (nregs - 1)); // DA
+        else start = base - (uint32_t)(step * nregs);          // DB
     }
     if (nregs <= 0) nregs = 1;
+    if (nregs > 32) nregs = 32; // nunca mas registros de los que hay
 
     if (l) {
         for (int i = 0; i < nregs; i++) {

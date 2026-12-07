@@ -118,7 +118,7 @@ void glLoadIdentity(void) { mat_identity(g_cur->m); }
 void glLoadMatrixf(const GLfloat *m) {
     {   // Diagnostico: puntero de invitado + los 16 floats de la primera matriz de un frame.
         static int d;
-        if (d < 6 && m) {
+        if (d < 500 && m) {
             d++;
             uint32_t g = (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base;
             // NX_WATCH_MATRIX=<n>: poner un store-watch en las 16 palabras de la n-esima matriz que se
@@ -127,7 +127,7 @@ void glLoadMatrixf(const GLfloat *m) {
                 nx_store_watch_add(g, 10);          // m[0]\n                nx_store_watch_add(g + 60, 10);     // m[15]
                 nx_logf("[GLSOFT] store-watches en la matriz 0x%08X (16 palabras)", g);
             }
-            nx_logf("[GLSOFT] LoadMatrixf mode=%s guest=0x%08X [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
+            if (m[15] != 0.0f) nx_logf("[GLSOFT] LoadMatrixf mode=%s guest=0x%08X [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
                     g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), g,
                     m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
                     m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
@@ -902,6 +902,8 @@ static void draw_range(GLenum mode, const int *idx, int n) {
 }
 
 void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    { static int on, off, dbag; if (dbag < 1) { dbag++; nx_logf("[GLSOFT] primer DrawArrays: va_on=%d count=%d", g_va.on, count); } if (g_va.on) on++; else off++;
+      static int tick; if ((++tick & 0xFF) == 0) nx_logf("[GLSOFT] draws va_on=%d va_off=%d", on, off); }
     TRACE("DrawArrays mode=0x%04X count=%d verts=%d tex=%d target=%s", mode, count, g_va.on, g_texture_2d && g_bound_tex, g_fb == g_main_fb ? "main" : "fbo");
     static int dbg;
     if (dbg < 8) {
@@ -968,8 +970,11 @@ void nx_gl_soft_present(void) {
     }
     { static int d; if (d < 3) { d++; soft_tex *tx = tex_find(g_bound_tex); if (tx && tx->rgba) { char pth[128]; snprintf(pth,sizeof pth,"gldump/tex_%u_%dx%d.ppm", tx->id, tx->w, tx->h); FILE *fp=fopen(pth,"wb"); if(fp){ fprintf(fp,"P6\n%d %d\n255\n",tx->w,tx->h); for(int i=0;i<tx->w*tx->h;i++){uint32_t p2=tx->rgba[i];uint8_t rgb[3]={(uint8_t)((p2>>16)&255),(uint8_t)((p2>>8)&255),(uint8_t)(p2&255)};fwrite(rgb,1,3,fp);} fclose(fp);} } } }
     if (!g_fb_dirty) return;
-    static int n;
-    if (n >= 40) return;
+    // Los primeros frames son el arranque (aun negro): saltar unos cuantos y luego muestrear.
+    static int seen, n;
+    seen++;
+    if (seen < 120 || n >= 24) return;
+    if (((seen - 120) % 40) != 0) return;
     char path[256];
     snprintf(path, sizeof path, "gldump/frame_%03d.ppm", n++);
     write_ppm(path);

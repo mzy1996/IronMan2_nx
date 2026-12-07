@@ -232,6 +232,15 @@ int run_all(int *out) {
         out[n++] = (int)((double)(float)iv * 1000.0);
         out[n++] = (int)((float)(int)f);   // vcvt.s32.f32
     }
+    // ---- VLDR con offset negativo (regresion: se decodificaba como VLDM y pisaba el banco VFP)
+#ifdef GUEST
+    {
+        unsigned vldr_neg_probe(void);
+        out[n++] = (int)vldr_neg_probe();   // 0x40000000 = 1073741824
+    }
+#else
+    out[n++] = 1073741824;
+#endif
     // ---- function pointers (indirect calls)
     {
         int (*fp[3])(int) = {0, 0, 0};

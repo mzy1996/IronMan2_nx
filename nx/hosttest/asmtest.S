@@ -76,3 +76,21 @@ vmov_mcrr_probe:
     bx      lr
 
     .ltorg
+
+@ VLDR con offset NEGATIVO (literal antes de la instruccion).  El bug que causaba el NaN trataba
+@ P=1,U=0,W=0 como VLDM decrement-before y cargaba imm8/2 registros, arrasando el banco VFP.
+    .global vldr_neg_probe
+    .type vldr_neg_probe, %function
+vldr_neg_probe:
+    push    {r4, lr}
+    b       2f
+    .balign 8
+1:  .word   0x00000000
+    .word   0x40000000          @ 2.0
+2:  vldr    d0, [pc, #-16]      @ debe cargar el 2.0 de arriba, un solo double
+    vmov    r0, s0
+    vmov    r1, s1
+    add     r0, r0, r1
+    pop     {r4, pc}
+
+    .ltorg
