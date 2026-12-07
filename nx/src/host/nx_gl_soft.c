@@ -37,6 +37,26 @@ static soft_tex g_tex[MAX_TEX];
 static GLuint g_bound_tex;
 static GLuint g_next_tex = 1;
 
+// ---------------------------------------------------------------- call trace
+// NX_GLTRACE=1 logs the state calls around the first frames (what the sprite pipeline does while the
+// framebuffer object is bound), which is how the "nothing is drawn" case is diagnosed.
+static int g_trace_budget;
+static int trace_on(void) {
+    static int v = -1;
+    if (v < 0) {
+        v = getenv("NX_GLTRACE") ? 1 : 0;
+        g_trace_budget = v ? 160 : 0;
+    }
+    return v && g_trace_budget > 0;
+}
+#define TRACE(...)                        \
+    do {                                  \
+        if (trace_on()) {                 \
+            g_trace_budget--;             \
+            nx_logf("[GLTRACE] " __VA_ARGS__); \
+        }                                 \
+    } while (0)
+
 // ---------------------------------------------------------------- framebuffer
 // g_fb/g_fbw/g_fbh are the *current render target*: the window (g_main_*) or, while a framebuffer
 // object with a colour texture is bound, that texture's pixels (render-to-texture, which is how the
@@ -66,7 +86,7 @@ static int g_depth_mask = 1;
 // ---------------------------------------------------------------- matrices
 typedef struct {
     float m[16];
-    float stack[8][16];
+    float stack[32][16];
     int sp;
 } mat_state;
 
@@ -95,10 +115,13 @@ void glMatrixMode(GLenum mode) {
     else g_cur = &g_mv;
 }
 void glLoadIdentity(void) { mat_identity(g_cur->m); }
-void glLoadMatrixf(const GLfloat *m) { memcpy(g_cur->m, m, sizeof(g_cur->m)); }
+void glLoadMatrixf(const GLfloat *m) {
+    { static int d; if (d < 10) { d++; nx_logf("[GLSOFT] LoadMatrixf mode=%s m0=%.4f m5=%.4f m12=%.4f m13=%.4f m3=%.4f", g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), m[0], m[5], m[12], m[13], m[3]); } }
+    memcpy(g_cur->m, m, sizeof(g_cur->m));
+}
 void glMultMatrixf(const GLfloat *m) { mat_mul(g_cur->m, g_cur->m, m); }
 void glPushMatrix(void) {
-    if (g_cur->sp < 7) memcpy(g_cur->stack[++g_cur->sp], g_cur->m, sizeof(g_cur->m));
+    if (g_cur->sp < 31) memcpy(g_cur->stack[++g_cur->sp], g_cur->m, sizeof(g_cur->m));
 }
 void glPopMatrix(void) {
     if (g_cur->sp > 0) memcpy(g_cur->m, g_cur->stack[g_cur->sp--], sizeof(g_cur->m));
@@ -116,6 +139,30 @@ void glOrthof(GLfloat l, GLfloat r, GLfloat b, GLfloat t, GLfloat n, GLfloat f) 
 }
 void glOrthox(GLfixed l, GLfixed r, GLfixed b, GLfixed t, GLfixed n, GLfixed f) {
     glOrthof(l / 65536.0f, r / 65536.0f, b / 65536.0f, t / 65536.0f, n / 65536.0f, f / 65536.0f);
+}
+
+// Fixed-point variants: GLES1 code (this game included) often uses them.  Missing them leaves the
+// matrix at identity, which is what put every scene vertex at absurd screen coordinates.
+void glLoadMatrixx(const GLfixed *m) {
+    { static int d; if (d < 10) { d++; nx_logf("[GLSOFT] LoadMatrixx mode=%s m0=%d m5=%d m12=%d m13=%d", g_cur == &g_proj ? "proj" : (g_cur == &g_mv ? "mv" : "tex"), m[0], m[5], m[12], m[13]); } }
+    float f[16];
+    for (int i = 0; i < 16; i++) f[i] = m[i] / 65536.0f;
+    glLoadMatrixf(f);
+}
+void glMultMatrixx(const GLfixed *m) {
+    float f[16];
+    for (int i = 0; i < 16; i++) f[i] = m[i] / 65536.0f;
+    glMultMatrixf(f);
+}
+void glTranslatex(GLfixed x, GLfixed y, GLfixed z) {
+    glTranslatef(x / 65536.0f, y / 65536.0f, z / 65536.0f);
+}
+void glScalex(GLfixed x, GLfixed y, GLfixed z) { glScalef(x / 65536.0f, y / 65536.0f, z / 65536.0f); }
+void glRotatex(GLfixed ang, GLfixed x, GLfixed y, GLfixed z) {
+    glRotatef(ang / 65536.0f, x / 65536.0f, y / 65536.0f, z / 65536.0f);
+}
+void glFrustumx(GLfixed l, GLfixed r, GLfixed b, GLfixed t, GLfixed n, GLfixed f) {
+    glFrustumf(l / 65536.0f, r / 65536.0f, b / 65536.0f, t / 65536.0f, n / 65536.0f, f / 65536.0f);
 }
 void glFrustumf(GLfloat l, GLfloat r, GLfloat b, GLfloat t, GLfloat n, GLfloat f) {
     float m[16];
@@ -164,6 +211,7 @@ void glScissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 }
 void glClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { g_clear[0] = r, g_clear[1] = g, g_clear[2] = b, g_clear[3] = a; }
 void glClear(GLbitfield mask) {
+    TRACE("Clear 0x%X target=%s", mask, g_fb == g_main_fb ? "main" : "fbo");
     uint32_t c = ((uint32_t)(g_clear[3] * 255) << 24) | ((uint32_t)(g_clear[2] * 255) << 16) |
                  ((uint32_t)(g_clear[1] * 255) << 8) | (uint32_t)(g_clear[0] * 255);
     for (int y = 0; y < g_fbh; y++)
@@ -495,16 +543,19 @@ static struct {
 } g_va, g_tca, g_ca;
 
 void glEnableClientState(GLenum a) {
+    TRACE("EnableClientState 0x%04X", a);
     if (a == GL_VERTEX_ARRAY) g_va.on = 1;
     else if (a == GL_TEXTURE_COORD_ARRAY) g_tca.on = 1;
     else if (a == GL_COLOR_ARRAY) g_ca.on = 1;
 }
 void glDisableClientState(GLenum a) {
+    TRACE("DisableClientState 0x%04X", a);
     if (a == GL_VERTEX_ARRAY) g_va.on = 0;
     else if (a == GL_TEXTURE_COORD_ARRAY) g_tca.on = 0;
     else if (a == GL_COLOR_ARRAY) g_ca.on = 0;
 }
 void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *p) {
+    TRACE("VertexPointer size=%d type=0x%04X stride=%d p=%p buf=%u", size, type, stride, p, g_bound_array_buf);
     g_va.size = size, g_va.type = type, g_va.stride = stride, g_va.ptr = p, g_va.buf = g_bound_array_buf;
 }
 void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *p) {
@@ -730,7 +781,7 @@ static void raster_tri(const vtx *a, const vtx *b, const vtx *c) {
     if (fabsf(a->x) > 20000 || fabsf(b->x) > 20000 || fabsf(c->x) > 20000 || fabsf(a->y) > 20000 ||
         fabsf(b->y) > 20000 || fabsf(c->y) > 20000)
         return;
-    { static int d; if (d < 6) { d++; nx_logf("[GLSOFT] tri (%.1f,%.1f,uv %.3f,%.3f) (%.1f,%.1f,uv %.3f,%.3f) (%.1f,%.1f,uv %.3f,%.3f) tex=%u", a->x,a->y,a->u,a->v,b->x,b->y,b->u,b->v,c->x,c->y,c->u,c->v,g_bound_tex); } }
+    { static int dm, df; if (g_fb == g_main_fb ? (dm < 2 && ++dm) : (df < 8 && ++df)) nx_logf("[GLSOFT] tri %s (%.1f,%.1f) (%.1f,%.1f) (%.1f,%.1f) tex=%u area=%.0f", g_fb == g_main_fb ? "main" : "fbo", a->x,a->y,b->x,b->y,c->x,c->y,g_bound_tex, area); }
     if (minx > maxx || miny > maxy) return;
 
     const soft_tex *t = (g_texture_2d && g_bound_tex) ? tex_find(g_bound_tex) : NULL;
@@ -766,6 +817,20 @@ static void raster_tri(const vtx *a, const vtx *b, const vtx *c) {
 
 static void draw_range(GLenum mode, const int *idx, int n) {
     vtx v[3];
+    {
+        static int d;
+        if (g_fb != g_main_fb && d < 6) {
+            d++;
+            vtx t0;
+            int ok = fetch_vertex(idx[0], &t0);
+            nx_logf("[GLSOFT] fbodraw mode=0x%04X n=%d ok0=%d v0=(%.1f,%.1f) va_on=%d vtype=0x%04X vsz=%d vstride=%d",
+                    mode, n, ok, t0.x, t0.y, g_va.on, g_va.type, g_va.size, g_va.stride);
+            nx_logf("[GLSOFT]   proj %.4f %.4f %.4f %.4f | mv %.4f %.4f %.4f %.4f | raw v=(%.3f,%.3f,%.3f,%.3f)",
+                    g_proj.m[0], g_proj.m[5], g_proj.m[12], g_proj.m[13], g_mv.m[0], g_mv.m[5], g_mv.m[12], g_mv.m[13],
+                    g_va.ptr ? ((const float *)g_va.ptr)[0] : 0.0f, g_va.ptr ? ((const float *)g_va.ptr)[1] : 0.0f,
+                    g_va.ptr ? ((const float *)g_va.ptr)[2] : 0.0f, g_va.ptr ? ((const float *)g_va.ptr)[3] : 0.0f);
+        }
+    }
     if (mode == GL_TRIANGLES) {
         for (int i = 0; i + 2 < n; i += 3)
             if (fetch_vertex(idx[i], &v[0]) && fetch_vertex(idx[i + 1], &v[1]) && fetch_vertex(idx[i + 2], &v[2]))
@@ -788,6 +853,7 @@ static void draw_range(GLenum mode, const int *idx, int n) {
 }
 
 void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    TRACE("DrawArrays mode=0x%04X count=%d verts=%d tex=%d target=%s", mode, count, g_va.on, g_texture_2d && g_bound_tex, g_fb == g_main_fb ? "main" : "fbo");
     static int dbg;
     if (dbg < 8) {
         dbg++;
@@ -803,6 +869,7 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 }
 
 void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
+    TRACE("DrawElements mode=0x%04X count=%d verts=%d target=%s", mode, count, g_va.on, g_fb == g_main_fb ? "main" : "fbo");
     if (count <= 0 || !indices || count > 65536) return;
     const void *ibase = resolve_ptr(indices, g_bound_elem_buf);
     if (!ibase) return;

@@ -338,9 +338,6 @@ void glFrontFace(GLenum mode) {
 void glFrustum(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble nearVal, GLdouble farVal) {
     (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
 }
-void glFrustumx(GLfixed left, GLfixed right, GLfixed bottom, GLfixed top, GLfixed nearVal, GLfixed farVal) {
-    (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
-}
 GLuint glGenLists(GLsizei range) {
     (void)range;
     return 0;
@@ -503,9 +500,6 @@ void glListBase(GLuint base) {
 void glLoadMatrixd(const GLdouble *m) {
     (void)m;
 }
-void glLoadMatrixx(const GLfixed *m) {
-    (void)m;
-}
 void glLoadTransposeMatrixf(const GLfloat *m) {
     (void)m;
 }
@@ -573,9 +567,6 @@ void glMatrixTranslatef(GLenum matrixMode, GLfloat x, GLfloat y, GLfloat z) {
     (void)matrixMode; (void)x; (void)y; (void)z;
 }
 void glMultMatrixd(const GLdouble *m) {
-    (void)m;
-}
-void glMultMatrixx(const GLfixed *m) {
     (void)m;
 }
 void glMultTransposeMatrixd(const GLdouble *m) {
@@ -743,9 +734,6 @@ void glReleaseShaderCompiler(void) {
 void glRotated(GLdouble angle, GLdouble x, GLdouble y, GLdouble z) {
     (void)angle; (void)x; (void)y; (void)z;
 }
-void glRotatex(GLfixed angle, GLfixed x, GLfixed y, GLfixed z) {
-    (void)angle; (void)x; (void)y; (void)z;
-}
 void glSamplerParameterf(GLuint sampler, GLenum pname, GLfloat param) {
     (void)sampler; (void)pname; (void)param;
 }
@@ -753,9 +741,6 @@ void glSamplerParameteri(GLuint target, GLenum pname, GLint param) {
     (void)target; (void)pname; (void)param;
 }
 void glScaled(GLdouble x, GLdouble y, GLdouble z) {
-    (void)x; (void)y; (void)z;
-}
-void glScalex(GLfixed x, GLfixed y, GLfixed z) {
     (void)x; (void)y; (void)z;
 }
 void glShadeModel(GLenum mode) {
@@ -849,9 +834,6 @@ void glTextureSubImage2D(GLuint texture, GLint level, GLint xoffset, GLint yoffs
     (void)texture; (void)level; (void)xoffset; (void)yoffset; (void)width; (void)height; (void)format; (void)type; (void)pixels;
 }
 void glTranslated(GLdouble x, GLdouble y, GLdouble z) {
-    (void)x; (void)y; (void)z;
-}
-void glTranslatex(GLfixed x, GLfixed y, GLfixed z) {
     (void)x; (void)y; (void)z;
 }
 void glUniform1f(GLint location, GLfloat v0) {

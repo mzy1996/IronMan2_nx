@@ -16,7 +16,8 @@ glGenTextures glDeleteTextures glBindTexture glTexImage2D glTexSubImage2D glEnab
 glDisableClientState glVertexPointer glTexCoordPointer glColorPointer glDrawArrays glDrawElements
 glGenFramebuffers glBindFramebuffer glFramebufferTexture2D glFramebufferRenderbuffer glDeleteFramebuffers
 glGenRenderbuffers glBindRenderbuffer glRenderbufferStorage glDeleteRenderbuffers
-glGenBuffers glDeleteBuffers glBindBuffer glBufferData glBufferSubData""".split()
+glGenBuffers glDeleteBuffers glBindBuffer glBufferData glBufferSubData
+glLoadMatrixx glMultMatrixx glTranslatex glRotatex glScalex glFrustumx""".split()
 
 src = open(PATH, encoding="utf-8", errors="surrogateescape").read().splitlines(keepends=True)
 out = []

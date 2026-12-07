@@ -1276,3 +1276,45 @@ GL_OES_draw_texture extension is advertised by the HLE but the game image has no
 the 2D path must be going through the vertex-array pipeline - and that pipeline is receiving almost
 nothing. That is the next thing to chase (it explains the "22 frames with no content" observation of
 round 56 from the rendering side instead of the frame-count side).
+
+## Round 58 - the rasterizer says the game is loading *zero* matrices
+
+The software rasterizer of round 57 was extended with what the frame actually needed: fixed-point
+matrix variants (`glLoadMatrixx`/`glMultMatrixx`/`glTranslatex`/`glRotatex`/`glScalex`/`glFrustumx`),
+32-deep matrix stacks, a `NX_GLTRACE=1` call trace, and per-target instrumentation
+(`[GLSOFT] tri ... target`, `wfbo`/`wmain`, `fbodraw`).
+
+That instrumentation answers the "why is the screen black" question with data:
+
+    [GLSOFT] fbodraw mode=0x0005 n=4 ok0=1 v0=(-7637526.0,-5467601408.0) va_on=1 vtype=0x1406 vsz=2
+    [GLSOFT]   proj -0.0000 0.0063 1.0000 0.0063 | mv 1.0000 1.0000 0.3750 0.3750 | raw v=(480.000,320.000,...)
+    [GLSOFT] present tris=2 wfbo=0 wmain=443904 ... bound_tex=1 (320x480)
+
+* the draw into the framebuffer object gets `proj[0] ~ 0`, so every vertex collapses/explodes;
+* `wfbo=0` at every present: nothing is ever written into the scene texture, and the blit quad then
+  shows that empty texture.
+
+And logging the matrices the game *loads* shows where they come from:
+
+    [GLSOFT] LoadMatrixf mode=mv   m0=0.0000 m5=-0.0000 m12=-0.0000 m13=-0.0000
+    [GLSOFT] LoadMatrixf mode=proj m0=0.0000 m5=-0.0000 ...
+    [GLSOFT] LoadMatrixf mode=proj m0=-0.0000 m5=0.0063 m12=1.0000 m13=0.0063
+    [GLSOFT] LoadMatrixf mode=tex  m0=-0.0000 ... m12=1000000015047466219876688855040.0000
+
+So the game is handing GL matrices that are **zero or garbage** - the transform pipeline is being fed
+broken data by the game itself, not by the host GL layer.
+
+Prime suspect: **VFP short-vector mode**. The Vita port's notes say this game's `CMatrix4` (Irrlicht)
+uses 162 short-vector blocks (`vmsr fpscr` with LEN=3), which the Vita had to translate to NEON; the
+interpreter executes them "natively" but the differential suite has no short-vector coverage (it
+cannot: the reference is x86, and the C body does not emit short-vector code). A wrong `LEN`/`STRIDE`
+decode or a wrong register stride in `nx_vfp_cdp` would produce exactly this: zero/garbage 4x4
+matrices.
+
+Next (concrete):
+1. Write a self-checking short-vector test (asm: set FPSCR.LEN=3, run `vmul`/`vmla`/`vadd` over
+   s0-s15, read back with `vmsr`/`vmov`) and compare against the scalar result computed in C - the
+   differential harness cannot cover this, so it needs an expected-value test.
+2. Re-read `nx_vfp_cdp`'s vector loop: element addressing (`vd + i*stride` on *single* registers),
+   the `LEN`/`STRIDE` field positions, and whether the "re-issue per element" trick preserves the
+   register numbering for the 4-element case.
