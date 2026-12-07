@@ -960,8 +960,7 @@ void nx_gl_soft_present(void) {
     if (!glsoft_enabled()) return;
     {
         static int dbg;
-        if (dbg < 8) {
-            dbg++;
+        if ((dbg++ % 300) == 0) {
             soft_tex *t = tex_find(g_bound_tex);
             nx_logf("[GLSOFT] present tris=%d wfbo=%d wmain=%d fbo=%u target=%s bound_tex=%u (%dx%d) clear=%.2f,%.2f,%.2f",
                     g_tri_count, g_writes_fbo, g_writes_main, g_bound_fbo, g_fb == g_main_fb ? "main" : "fbo", g_bound_tex, t ? t->w : 0,

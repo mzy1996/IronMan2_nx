@@ -1666,3 +1666,25 @@ Remaining for a picture: the software rasterizer still reports `wfbo=0` for the 
 even though the projection/modeview at those draws are now sane (`proj 0.0021 -0.0037 -1.0000 1.0000`,
 `mv` identity, vertices `(72,0)..(888,544)`), so the last piece is host-side, in the rasterizer's
 render-target bookkeeping, not in the interpreter.
+
+### Round 70 - what the rasterizer sees after the fix
+
+With the VLDR bug fixed the counters finally become meaningful (the present log now samples every 300th
+frame instead of stopping after eight):
+
+    present tris=1206  wfbo=0  wmain=266786304  fbo=0  bound_tex=1 (320x480)
+
+`wmain` grows by ~816x544 per frame, i.e. exactly the present blit quad, and `wfbo` stays 0, so **the
+only geometry that reaches the software rasterizer is that blit quad**.  The game issues ~500 draws per
+run with the vertex array enabled, so the rest are reaching the host but producing no triangles - the
+sampled `tribld` entries are still the absurd-coordinate ones from the startup frames, which the
+guard drops.
+
+So the remaining gap is on the game/host boundary, not in the interpreter: either most draws have
+degenerate vertex data, or they are being issued while a state our rasterizer does not honour (a
+texture-matrix, a vertex-buffer binding, a client-array setup) makes them collapse.  The interpreter
+side - which produced the NaN and the wrong matrices - is now clean.
+
+State of the port after round 69's fix: the game boots, runs its state machine, renders at a plausible
+rate (1807 frames in 40 s), the asset pipeline works, and the remaining work for a visible frame is
+tracking down why the scene draws produce no triangles in the host GL layer.
