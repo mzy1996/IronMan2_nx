@@ -1,0 +1,3 @@
+# after the hash probe loop (loop exit) and the loop body
+0x983A8514 5 0 -1 0 0
+0x983A8508 -1 500000 -1 0 0

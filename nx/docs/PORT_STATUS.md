@@ -891,3 +891,33 @@ Remaining limit, in order:
    everything above it.
 3. Audio mixing (OpenAL stub) and the remaining GLES2 question (`EAGLContext initWithAPI:2` falls
    back to GLES1).
+
+## Round 45 - the menu load blocks in one gameswf hash insert
+
+Measuring the gameswf phase (see round 44) shows the game thread parked in the linear-probe loop of
+`gameswf::hash<tu_stringi, as_value, stringi_hash_functor>::add` (image `0x3a84f4..0x3a8510`):
+
+* loop exit (`0x3a8514`) happens **3 times** in a 40 s run;
+* the probe body (`0x3a8508`) executes **~72 million** iterations in the same run (sampled 1:500000),
+  i.e. ~24M probes per successful insert;
+* the table inspected at that point: mask `7` (8 buckets), sentinel key `0xFFFFFFFE`, and free
+  buckets do exist at some samples;
+* `hash<...>::set_raw_capacity` (`0x350d04`) - the rehash/grow entry point - is **never called**.
+
+So the hash never grows and the probe walk becomes astronomically long. Two candidate causes, both
+port-visible:
+
+1. `set_raw_capacity` computes the new power-of-two capacity with `1 << (int)(double->float)round(log(size-1) + k)`
+   (it calls libm `log` through the import stub at `0x479964`). If that double path is wrong in the
+   guest (softfp/VFP or libm), the capacity stays 8 forever - and the table is full at 7 entries.
+2. The growth branch of `add` (taken when `3*count > 2*(size+1)`, target `0x3a85f8`) does not reach
+   `set_raw_capacity`, so growth is dead code here.
+
+Next:
+1. Watch `0x3a83a0` (the growth compare) with `r1` (count) and `[r6+4]` (size) to see whether the
+   branch is ever taken, and `0x3a85f8` to see where it goes.
+2. If the growth path is fine, check the `log()` result: call site `0x350d38`; the whole sequence is
+   `vcvt.f32.s32 -> vcvt.f64.f32 -> log -> vadd.f64 -> vcvt.f32.f64 -> vcvt.s32.f32 -> 1<<n`. A single
+   wrong step pins it to VFP double conversion (differential-test the exact instruction sequence).
+3. Workaround for bring-up (if needed): raise the initial capacity for this hash type (patch the
+   constant 8 / the init call) so the menu's hash never fills.
