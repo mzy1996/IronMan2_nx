@@ -186,6 +186,23 @@ int run_all(int *out) {
         q.d = c / 3.0;
         out[n++] = (int)q.u[1];
         out[n++] = (int)q.u[0];
+        // exact case that the gameswf hash capacity uses: log(7)/ln2 = log2(7)
+        volatile double l7 = 1.9459101490553132, ln2 = 0.6931471805599453;
+        q.d = l7 / ln2;
+        out[n++] = (int)q.u[1];
+        out[n++] = (int)q.u[0];
+    }
+    // ---- VFP conversions int -> float -> double (gameswf computes log2(size-1) this way)
+    {
+        volatile int iv = 15;
+        float f = (float)iv;         // vcvt.f32.s32
+        double d = (double)f;        // vcvt.f64.f32
+        volatile float g = 7.25f;
+        double d2 = (double)g;       // vcvt.f64.f32 (literal)
+        out[n++] = (int)(d * 1000.0);
+        out[n++] = (int)(d2 * 1000.0);
+        out[n++] = (int)((double)(float)iv * 1000.0);
+        out[n++] = (int)((float)(int)f);   // vcvt.s32.f32
     }
     // ---- function pointers (indirect calls)
     {

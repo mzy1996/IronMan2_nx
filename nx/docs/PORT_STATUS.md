@@ -981,3 +981,27 @@ State: shim builds clean, host harness builds, `run_cpu_test.sh` says RESULTADO:
 double-division coverage added in round 46). The menu-load blocker is still open; the next step is to
 watch `_log2`'s *returned* double inside the game (watchpoint on `0x983a861c` with r0/r1) in a run
 that reaches the gameswf hash, and compare against the expected 3.9069 for a 15/16-entry table.
+
+## Round 48 - hash growth is attempted but the capacity still comes out 8
+
+With the `log2` override in place (`nx/shim/src/nx_math.c`, no libm/no division, ~0.7% error;
+validated on the host: log2(15)=3.8799, log2(7)=2.8002) the game still ends up in the same probe
+loop, and watchpoints show why:
+
+* the growth branch of `hash::add` **is** taken (`0x3a85f8`, with `count=6/7`, `size=8`);
+* the computed capacity is still 8 (`0x3a8644`: `r4=8`, `r5=8` -> "unchanged" -> no realloc);
+* at the growth call site the returned `log2` value is 0 (`0x3a861c`: `r1=0`).
+
+A direct `log2` call from another gameswf site reaches the override with the right argument (7.0,
+`0x401C0000_00000000`) and produces `log2(7)=2.8`. So the growth site is passing a *bad argument*:
+the chain there is `sub r0,r2,#1` -> `vmov s12,r0` -> `vcvt.f32.s32` -> `vcvt.f64.f32` ->
+`vmov r0,r1,d6` -> `_log2`. The same int->float->double chain passes in the differential suite
+(`guest_tests.c`, added this round), so the suspicion is the *specific* encoding/register combination
+used there (s12/s15/d6, i.e. a high single register), not the conversion itself.
+
+Next:
+1. Watch `0x3a8614` (`vmov r0, r1, d6`, i.e. the argument about to be passed) and extend the
+   interpreter watchpoint dump to VFP registers (s/d) - or single-step that basic block - to see the
+   actual double; the `vcvt.f32.s32`/`vcvt.f64.f32` path with s12/s15 is the prime suspect.
+2. Add those exact encodings to `guest_tests.c` (differential) until one of them diverges.
+3. Once the capacity grows past 8 the gameswf menu load should complete (textures already upload).
