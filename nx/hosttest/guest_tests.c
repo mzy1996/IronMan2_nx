@@ -241,6 +241,18 @@ int run_all(int *out) {
 #else
     out[n++] = 1073741824;
 #endif
+    // ---- corto-vector: vmul + vmla, los tres operandos avanzan (LEN=3)
+    {
+        float v[4] = {20.0f, 80.0f, 180.0f, 320.0f};   // (10,40,90,160) * 2
+#ifdef GUEST
+        {
+            void sv_mla_probe(float *out);
+            v[0] = v[1] = v[2] = v[3] = 0.0f;
+            sv_mla_probe(v);
+        }
+#endif
+        for (int k = 0; k < 4; k++) out[n++] = (int)(v[k] * 100.0f);
+    }
     // ---- function pointers (indirect calls)
     {
         int (*fp[3])(int) = {0, 0, 0};

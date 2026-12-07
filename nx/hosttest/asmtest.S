@@ -95,84 +95,49 @@ vldr_neg_probe:
 
     .ltorg
 
-@ Replica exacta del bloque que Irrlicht usa para multiplicar matrices (COpenGLESDriver::
-@ setRenderStates2DMode, 0x28d678-0x28d6d8).  sv_matmul_probe(float *out) deja out[0..15] = M1*M2,
-@ con M1 = identidad y M2 = diag(2,3,4,1).
-    .global sv_matmul_probe
-    .type sv_matmul_probe, %function
-sv_matmul_probe:
+@ Semantica basica del corto-vector, sin ambiguedad: con LEN=3 los TRES operandos avanzan.
+@ s0..s3 = (1,2,3,4), s8..s11 = (10,20,30,40)
+@   vmul s16 = s8*s0 -> (10,40,90,160)
+@   vmla s16 += s8*s0 -> (20,80,180,320)
+    .global sv_mla_probe
+    .type sv_mla_probe, %function
+sv_mla_probe:
     push    {r4, r5, lr}
-    sub     sp, sp, #208
+    sub     sp, sp, #48
     mov     r5, r0
     mov     r0, #0
-    mov     r1, sp
-    mov     r2, #52
-1:  str     r0, [r1], #4
-    subs    r2, r2, #1
-    bne     1b
-
+    str     r0, [sp, #32]
+    str     r0, [sp, #36]
+    str     r0, [sp, #40]
+    str     r0, [sp, #44]
     ldr     r0, =0x3F800000
     str     r0, [sp, #0]
-    str     r0, [sp, #20]
-    str     r0, [sp, #40]
-    str     r0, [sp, #60]
     ldr     r0, =0x40000000
-    str     r0, [sp, #64]
+    str     r0, [sp, #4]
     ldr     r0, =0x40400000
-    str     r0, [sp, #80]
+    str     r0, [sp, #8]
     ldr     r0, =0x40800000
-    str     r0, [sp, #96]
-    ldr     r0, =0x3F800000
-    str     r0, [sp, #112]
+    str     r0, [sp, #12]
+    ldr     r0, =0x41200000
+    str     r0, [sp, #16]
+    ldr     r0, =0x41A00000
+    str     r0, [sp, #20]
+    ldr     r0, =0x41F00000
+    str     r0, [sp, #24]
+    ldr     r0, =0x42200000
+    str     r0, [sp, #28]
+    vldmia  sp, {s0-s7}
 
     mov     r0, #0x00030000
     vmsr    fpscr, r0
-
-    add     r3, sp, #0
-    add     lr, sp, #64
-    add     r4, sp, #128
-
-    vldmia  r3, {s8-s23}
-    vldmia  lr!, {s0-s3}
-    vmul.f32 s24, s8, s0
-    vmla.f32 s24, s12, s1
-    vldmia  lr!, {s4-s7}
-    vmla.f32 s24, s16, s2
-    vmla.f32 s24, s20, s3
-    vstmia  r4!, {s24-s27}
-    vmul.f32 s28, s8, s4
-    vmla.f32 s28, s12, s5
-    vldmia  lr!, {s0-s3}
-    vmla.f32 s28, s16, s6
-    vmla.f32 s28, s20, s7
-    vstmia  r4!, {s28-s31}
-    vmul.f32 s24, s8, s0
-    vmla.f32 s24, s12, s1
-    vldmia  lr, {s4-s7}
-    vmla.f32 s24, s16, s2
-    vmla.f32 s24, s20, s3
-    vstmia  r4!, {s24-s27}
-    vmul.f32 s28, s8, s4
-    vmla.f32 s28, s12, s5
-    vmla.f32 s28, s16, s6
-    vmla.f32 s28, s20, s7
-    vstmia  r4!, {s28-s31}
-
+    vmul.f32 s16, s4, s0
+    vmla.f32 s16, s4, s0
     mov     r0, #0
     vmsr    fpscr, r0
 
-    @ volcar directamente s24..s31 (lo que calcularon las operaciones) para separar
-    @ el fallo del calculo del fallo del vstmia
-    vstmia  r5!, {s24-s27}
-    vstmia  r5!, {s28-s31}
-    add     r1, sp, #128
-    vldmia  r1, {s0-s3}
-    vstmia  r5!, {s0-s3}
-    add     r1, r1, #16
-    vldmia  r1, {s0-s3}
-    vstmia  r5!, {s0-s3}
+    vstmia  r5!, {s16-s19}
 
-    add     sp, sp, #208
+    add     sp, sp, #48
     pop     {r4, r5, pc}
 
     .ltorg

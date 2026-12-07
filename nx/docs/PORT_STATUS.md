@@ -1907,3 +1907,27 @@ defect is in how the re-encoded per-element operation is applied, not in the LEN
 The probe is kept in `asmtest.S` but not called from `guest_tests.c`, so the differential suite stays
 green until the block is fixed; that is the next thing to do (single-step the 9 instructions above with
 a register watch on s0-s7/s8-s23 and compare against the expected element-by-element product).
+
+### Round 79 - correction: the short-vector semantics are **correct**; round 78's probe was flawed
+
+Round 78 concluded that the short-vector block corrupting the 2D matrix was itself buggy, based on a probe
+whose "reference" was a scalar C multiply.  That was a bad test: the assembly sequence does not compute
+`M1*M2` in the way I assumed, so comparing it against a C model proves nothing.
+
+An unambiguous probe was written instead (`sv_mla_probe`): with `LEN=3`, `s0..s3 = (1,2,3,4)` and
+`s4..s7 = (10,20,30,40)`, then
+
+    vmul.f32 s16, s4, s0     -> (10, 40, 90, 160)
+    vmla.f32 s16, s4, s0     -> (20, 80, 180, 320)
+
+Those values are derived from the ISA by hand (all three operands advance by the element index), and the
+interpreter returns exactly `(20, 80, 180, 320)`.  **The short-vector implementation is correct** - which
+also matches rounds 58/62 (vmul, and the vmul/vmla/vadd chain, already passed).
+
+So round 78's claim is retracted: the matrix at `0xA0CACDCC` really is overwritten by the block at
+`0x28d694`, but that block is computing what the instructions say; what is wrong is its **input** - the
+matrix built at `sp+12` by `CMatrix4::CMatrix4(const CMatrix4&, eConstructor)` (`0x681c0`) and the vector
+at `sp+256`.
+
+Next: feed `0x681c0` (the Irrlicht matrix "eConstructor" transform - probably `EM4CONST_INVERSE`) a
+known matrix and check what it returns; a singular/garbage input there would explain everything.

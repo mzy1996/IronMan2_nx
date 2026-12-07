@@ -255,6 +255,7 @@ void nx_vfp_cdp(Cpu *c, uint32_t insn) {
             ni = (ni & ~(1u << 7)) | ((uint32_t)(a & 1) << 7);
             ni = (ni & ~0x0000000Fu) | ((uint32_t)((b >> 1) & 0xF));
             ni = (ni & ~(1u << 5)) | ((uint32_t)(b & 1) << 5);
+            { static int g; if (g < 40 && getenv("NX_SV2")) { g++; nx_logf("[SV2] i=%d d=s%d a=s%d b=s%d va=%g vb=%g vd=%g", i, d, a, b, (double)sget(c, a), (double)sget(c, b), (double)sget(c, d)); } }
             vfp_op_scalar(c, ni, opc1, opc2, opc3, sz);
         }
         c->fpscr = saved;
@@ -354,6 +355,7 @@ int nx_vfp_ldst(Cpu *c, uint32_t insn) {
     if (nregs <= 0) nregs = 1;
     if (nregs > 32) nregs = 32; // nunca mas registros de los que hay
 
+    { static int g; if (g < 400 && getenv("NX_SV3") && rn != 15) { g++; nx_logf("[SV3] l=%u p=%u u=%u w=%u sz=%u imm8=%u nregs=%d vd=%d base=%08X start=%08X", l, p, u, w, sz, imm8, nregs, vd, base, start); } }
     if (l) {
         for (int i = 0; i < nregs; i++) {
             uint32_t a = start + (uint32_t)(step * i);
