@@ -118,6 +118,17 @@ int  nx_vfp_ldst(Cpu *c, uint32_t insn); // coprocessor load/store, returns 1 if
 // Undefined-instruction reporting (implemented per platform; must not return).
 void nx_cpu_fault(Cpu *c, uint32_t insn, const char *why);
 
+
+// ---------------------------------------------------------------- instruction ring buffer
+// Keeps the last N decoded instructions so a fault or a NaN can be traced back to the instruction that
+// introduced the bad value (NX_NAN_TRACE / faults).
+#define NX_RING 64
+typedef struct {
+    uint32_t pc, insn, r0, r1, r2, r3;
+} NxRing;
+extern NxRing g_nx_ring[NX_RING];
+extern uint32_t g_nx_ring_pos;
+void nx_ring_dump(const char *why);
 // Statistics used by the log / profiler.
 extern uint64_t g_insn_total;
 

@@ -49,6 +49,7 @@ static void vfp_nan_check(Cpu *c, const char *op, double a, double b, double r) 
     budget--;
     nx_logf("[NAN] %s a=%g b=%g r=%g pc=0x%08X lr=0x%08X fpscr=0x%08X", op, a, b, r, c->last_pc, c->r[14],
             c->fpscr);
+    if (getenv("NX_NAN_RING")) nx_ring_dump("NaN");
 }
 static void fpscr_set_nz(Cpu *c, int n, int z) {
     c->fpscr = (c->fpscr & ~(FPSCR_N | FPSCR_Z)) | (n ? FPSCR_N : 0) | (z ? FPSCR_Z : 0);

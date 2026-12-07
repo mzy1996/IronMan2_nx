@@ -1593,3 +1593,34 @@ Most likely causes, in order: an `ldr`/`vldr` whose literal-pool word needs reba
 that should have been slid and was not. The next step is to watch the load that puts those words in
 the s-registers: a store/load watchpoint on the camera node's fields, or an `NX_CPU` trace of the
 handful of instructions before `0x2d4028`.
+
+### Round 68 - instruction ring buffer, and the camera is fed *valid* data at entry
+
+`cpu_arm.c` now keeps a 64-entry ring of the last ARM instructions executed (pc, insn, r0-r3) and dumps
+it when the NaN tracer fires (`NX_NAN_TRACE=1 NX_NAN_RING=1`). It shows the camera routine running a
+long *branchless min/max* sequence:
+
+    2d3da8: vcmpe.f32 s15, s19
+    2d3dac: vmrs  APSR_nzcv, fpscr
+    2d3db4: vmovgt.f32 s19, s15
+    2d3db8: vstrgt s15, [r4, #520]
+    ...
+    2d3dec: vmul.f32 s15, s11, s11
+    ...
+
+i.e. predicated VFP ops (conditional VMOV/VSTR), which the interpreter does honour (`cond_ok` gates
+every step). Two more facts:
+
+* the camera node pointer is `0xA09B2A00`, a **valid heap address** (not code), and
+* the fields it loads at entry (`this+0x2E0..`) are `3F800000 00000000 ... 3F800000 ...`, a clean
+  identity matrix, and the live d-registers hold sane values (`3F800000` = 1.0, `0x400421F5` = 2.06,
+  `0xC5BB8000` = -6000, ...).
+
+So the camera is *not* fed garbage at entry: the code words appear **later inside
+`recalculateViewArea`**, when s2 gets `0xEE012A04` before the `vnmul.f32 s15, s25, s2` at `0x2d4028`.
+The remaining question is therefore which instruction in that function writes `0xEE012A04` into s2 - a
+`vldr` from a wrong offset, a conditional `vmov` picking up a stale register, or a `vldm` whose list is
+decoded short.
+
+Next: extend the ring entries with the s-registers that matter (s2, s15, s25 would be enough) so the
+instruction that loads the bad word names itself.

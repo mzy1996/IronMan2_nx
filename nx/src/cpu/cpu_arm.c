@@ -16,6 +16,19 @@
 uint64_t g_insn_total;
 int g_cpu_trace;
 
+// ---------------------------------------------------------------- instruction ring buffer
+NxRing g_nx_ring[NX_RING];
+uint32_t g_nx_ring_pos;
+
+void nx_ring_dump(const char *why) {
+    nx_logf("[RING] %s: ultimas %d instrucciones", why, NX_RING);
+    for (int i = 0; i < NX_RING; i++) {
+        NxRing *e = &g_nx_ring[(g_nx_ring_pos + i) % NX_RING];
+        if (!e->pc) continue;
+        nx_logf("[RING]  pc=%08X insn=%08X r0=%08X r1=%08X r2=%08X r3=%08X", e->pc, e->insn, e->r0, e->r1,
+                e->r2, e->r3);
+    }
+}
 // ---------------------------------------------------------------- debug watchpoints
 NxWatch g_nx_watch[NX_MAX_WATCH];
 int g_nx_watch_count;
@@ -722,6 +735,12 @@ void nx_arm_step(Cpu *c) {
     }
     uint32_t insn = *(const uint32_t *)nx_guest_ptr(pc);
     c->r[15] = pc + 4;
+    {   // ring buffer: se actualiza con cada instruccion ARM (coste: 6 stores)
+        NxRing *e = &g_nx_ring[g_nx_ring_pos & (NX_RING - 1)];
+        e->pc = pc, e->insn = insn;
+        e->r0 = c->r[0], e->r1 = c->r[1], e->r2 = c->r[2], e->r3 = c->r[3];
+        g_nx_ring_pos++;
+    }
 
     if (g_cpu_trace) nx_logf("pc=0x%08X insn=0x%08X r0=0x%08X r1=0x%08X r2=0x%08X r3=0x%08X sp=0x%08X lr=0x%08X", pc, insn, c->r[0], c->r[1], c->r[2], c->r[3], c->r[13], c->r[14]);
     uint32_t cond = insn >> 28;
