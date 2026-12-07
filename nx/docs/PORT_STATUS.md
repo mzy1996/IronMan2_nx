@@ -857,3 +857,37 @@ Consequences for the port:
 3. Performance work is now the main technical track: hot-path native replacements or an AOT/JIT
    layer for the guest (the design allows swapping individual guest modules for native AArch64 ones
    at the syscall boundary).
+
+## Round 44 - splash fast-forward: the game now loads the Flash menu
+
+`patch.c` gets an `NX_PORT`-only fast-forward: `GS_LogoLoad` is frame-counted (`this->[12]++` and at
+400 -> `GameState::SetState(GSFlashMenu)`, at 205 -> `Game::DoInitInLogo`), which at ~1.5 s/frame in
+the interpreter is an 11-minute splash. The thresholds are rewritten (400->20, 205->10, and the
+`200/400` compares in `RenderState`):
+
+    [GUEST] [200] I patch: GS_LogoLoad acelerado (5/5), splash 400->20 frames
+
+Right after that the game leaves the logo state and **starts the Flash menu**:
+
+    [643..803] I glTexImage2D 256x256 / 256x128 / 1024x1024 / 1024x512 / 512x256 ...
+                 (último archivo abierto: ironman2/game_app/sfx_menu_select.www)
+
+so `GSFlashMenu` -> `MenuManager::Reset` -> `MarvelMenu` runs, the menu textures upload and the menu
+sound is opened. The engine then spends ~all of its time inside gameswf parsing that menu
+(`gameswf::hash<tu_stringi, as_value, stringi_hash_functor>::add`, ~2.1e9 instructions in one run);
+a store/probe probe shows the hash is healthy (mask 7, sentinel 0xFFFFFFFE, empty buckets present), so
+this is **plain interpreter cost**, not a loop bug.
+
+Numbers for this stage: 10 frames presented / 18 draw calls in a 2-minute run (the earlier 2 frames
+were just the run ending before the menu load).
+
+Remaining limit, in order:
+1. **Speed.** ~27 MIPS interpreted vs the ~1.5-2 s/frame this renderer needs at 40 fps. Options, in
+   increasing effort: fast-forward more frame-counted states for bring-up; replace hot guest modules
+   with native AArch64 ones at the syscall boundary (the design allows it); AOT translation of
+   stable regions; a JIT.
+2. Switch platform layer (`nx_plat_switch.c`: libnx + EGL/GLES1 from `nx/tools/probe`, audren/SDL2
+   audio, pad input, `sdmc:` paths) and the `.nro` build - the host harness already exercises
+   everything above it.
+3. Audio mixing (OpenAL stub) and the remaining GLES2 question (`EAGLContext initWithAPI:2` falls
+   back to GLES1).

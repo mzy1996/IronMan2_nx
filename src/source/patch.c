@@ -30,4 +30,34 @@ void patch_init(void) {
         macho_patch_text(0x998f4, &cmp, 4);
     else
         l_error("patch: DoFrame no coincide, límite de 40 fps sin tocar");
+
+#ifdef NX_PORT
+    // Bring-up (NX_PORT): el estado de logos (GS_LogoLoad) cuenta FRAMES: `this->[12]++` y a los 400
+    // pasa a GSFlashMenu; a los 205 llama a Game::DoInitInLogo. En el interprete un frame cuesta
+    // ~1.5 s, o sea ~11 minutos de splash. Se bajan los umbrales (20 / 10) para llegar al menú Flash.
+    {
+        static const struct {
+            uint32_t vm, from, to;
+        } fast[] = {
+            {0x127ac, 0xe3530e19, 0xe3530014}, // UpdateState: cmp r3, #400 -> #20 (fin del splash)
+            {0x127b8, 0xe35300cd, 0xe353000a}, // UpdateState: cmp r3, #205 -> #10 (DoInitInLogo)
+            {0x128fc, 0xe35300c8, 0xe353000a}, // RenderState: cmp r3, #200 -> #10
+            {0x12930, 0xe35000c8, 0xe350000a}, // RenderState: cmp r0, #200 -> #10
+            {0x12938, 0xe3500e19, 0xe3500014}, // RenderState: cmp r0, #400 -> #20
+        };
+        int ok = 0;
+        for (unsigned i = 0; i < sizeof(fast) / sizeof(fast[0]); i++) {
+            if (macho_read_text(fast[i].vm) != fast[i].from) {
+                l_error("patch: GS_LogoLoad 0x%X no coincide (0x%08X)", (unsigned)fast[i].vm,
+                        (unsigned)macho_read_text(fast[i].vm));
+                continue;
+            }
+            uint32_t to = fast[i].to;
+            macho_patch_text(fast[i].vm, &to, 4);
+            ok++;
+        }
+        if (ok)
+            l_info("patch: GS_LogoLoad acelerado (%d/5), splash 400->20 frames", ok);
+    }
+#endif
 }
