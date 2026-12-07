@@ -2052,3 +2052,25 @@ given are mutually consistent only under a layout assumption we have not identif
 Next session should compare against Irrlicht's own `matrix4::operator*` source for this fork rather than
 reasoning from the disassembly, and check whether the game's `CMatrix4` is stored row-major while the
 GL driver is expected to transpose.
+
+### Round 84 - Irrlicht's `CMatrix4` layout, read from its own constructor
+
+Disassembling `CMatrix4::CMatrix4(const CMatrix4&, eConstructor)` at `0x681c0` settles the object layout:
+
+* the jump table on `mode-1` maps 0..4 to NOTHING / COPY / IDENTITY / TRANSPOSED / INVERSE;
+* the constructor stores a **flag byte at offset 64** (`strb r3, [r0, #64]`) - so the object is `float M[16]`
+  followed by a bool.  That matches what the 2D path does: matrix at `sp+324`, flag at `sp+388` (= 324+64);
+* `EM4CONST_IDENTITY` sets offsets 0, 20, 40, 60 -> `M[0], M[5], M[10], M[15] = 1`;
+* `EM4CONST_TRANSPOSED` copies `dst[i*4+j] = src[j*4+i]`;
+* and the 2D code itself puts the translation at `M[12] = -1`, `M[13] = 1`, `M[14] = 0`.
+
+So `CMatrix4` is **column-major**, exactly like OpenGL - no transposition is wanted, and the transpose
+experiment of round 82 was the right thing to be wrong about.
+
+What remains anomalous is then narrow and concrete: the 2D ortho is built with `M[11] = -1` (a
+*perspective* term, which belongs at `M[11]` only when `M[15] = 0`) while `M[15]` is set to 1 - a mix of
+the two conventions.  After the rotate step both end up 0, which is what makes every vertex divide by
+`w ~ 4.4e-8 * x`.
+
+With `Vm` held fixed (round 83) the game stops using this matrix entirely and draws its white menu
+background, so the projection is confirmed as the last blocker.
