@@ -1335,3 +1335,34 @@ suite is green without the extra test, so it is a specific instruction form that
 allocations. That is the next CPU target and it is worth fixing before trusting any float/matrix
 result: a silently wrong value in a helper routine can poison exactly the kind of data the renderer
 consumes.
+
+### Round 59 - the layout-sensitive failure is narrowed to one value, not to an instruction form
+
+Three isolated probes were written for the instruction forms the failing block uses, and all three pass
+(interpreter == native):
+
+* `STRB`/`STRH`/`LDRB`/`LDRH` **post-index** (`strb r6,[r8],#1`, `strh r6,[r8],#2`, ...),
+* `STRB`/`STRH` **pre-index with writeback** (`strb r3,[r0,#1]!`, `strh r3,[r0,#2]!` - the forms GCC
+  actually emits for the byte/halfword block),
+* plain `LDRH`/`LDRB` with an immediate offset.
+
+So the byte/halfword *instructions* are correct, and the failure is one value in one block. Splitting
+that block localises it further: with the fills and the byte sum checked separately, both are correct
+(`buf[0]+buf[63] = 64992`, `hbuf[0]+hbuf[31] = 11241`, byte sum `= 50`) and only the value **after the
+halfword XOR loop** differs - and its value is not even stable (`0` in one layout, `0x7FFFFFFF` in
+another, which is the saturation constant used by the float->int conversion). The generated code for
+that loop is a plain `ldrh r3,[r1,#2]!` / `cmp r1,ip` / `eor r2,r2,r3` / `bne`, i.e. the form that was
+just proven correct.
+
+That combination (correct instruction, correct inputs, unstable wrong result) points at the *frame*
+rather than at the decoder: the arrays are addressed as `sp+152..sp+215` (buf) and `sp+216..sp+278`
+(hbuf) and the XOR loop walks `sp+216..sp+278`, so the suspect is that one of the two earlier loops
+writes outside its array in the interpreter - a writeback that lands 4 bytes off would corrupt the
+neighbouring halfwords without touching the two sampled ones (which is why `hbuf[0]`/`hbuf[31]` match).
+
+Next: dump the two arrays from the guest at the end of the block (a small asm helper that copies
+`buf`/`hbuf` into the results array) and compare all 96 bytes instead of two samples. That will show
+exactly which element is off and therefore which store's writeback is wrong.
+
+Everything above was left out of the suite so it stays green; the probes live in this log, not in
+`guest_tests.c`, because adding any test shifts GCC's allocation and changes which layout fails.
