@@ -255,7 +255,11 @@ void nx_plat_closedir(void *vh) {
 }
 
 // ---------------------------------------------------------------- inflate
+// CgBI PNGs (src/source/cgbi.c) ask the host for the raw-deflate step; nx_inflate.c implements it so
+// the host test can decode them too (it used to answer -1, leaving every CgBI texture undecoded).
+int nx_inflate_raw(void *dst, uint32_t *dst_len, const void *src, uint32_t src_len);
+
 int nx_plat_inflate(void *dst, uint32_t *dst_len, const void *src, uint32_t src_len, int window_bits) {
-    (void)dst; (void)dst_len; (void)src; (void)src_len; (void)window_bits;
-    return -1; // zlib is optional in the host test; CgBI textures then stay undecoded
+    (void)window_bits; // raw deflate: zlib is called with -15 and so is this
+    return nx_inflate_raw(dst, dst_len, src, src_len);
 }
