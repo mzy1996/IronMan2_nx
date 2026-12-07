@@ -35,3 +35,22 @@ vfp_probe_s:
     mov     r0, r11
     vpop    {s16-s31}
     pop     {r4-r11, pc}
+
+@ VMOV entre un registro ARM y uno single: el numero de registro es (Vn << 1) | N (bit 7), asi que
+@ `vmov s12, r0` debe escribir s12. Para exponer un decoder que use Vn a secas (s6) se escribe s6
+@ entre la ida y la vuelta: con el decoder equivocado la vuelta lee 0xAA en vez del valor.
+    .global vmov_single_probe
+    .type vmov_single_probe, %function
+vmov_single_probe:
+    vmov    s12, r0
+    vadd.f32 s6, s6, s6
+    vmov    r0, s12
+    bx      lr
+
+    .global vmov_single_probe_odd
+    .type vmov_single_probe_odd, %function
+vmov_single_probe_odd:
+    vmov    s7, r0
+    vadd.f32 s3, s3, s3
+    vmov    r0, s7
+    bx      lr

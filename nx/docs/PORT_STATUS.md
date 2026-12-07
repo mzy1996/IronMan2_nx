@@ -1039,3 +1039,41 @@ Next:
    transfers, `Vn` as the double register) before re-applying the single-register fix.
 2. Re-run with the split fix and check that `log2` receives 15.0 at `0x3a8614` (d6 =
    `402E000000000000`) and that the gameswf hash mask grows past 7.
+
+## Round 50 - `vmov` core<->single decode fixed (and proven); the game now waits after SoundManager
+
+The single-precision transfer decoder used `Vn` (bits 19-16) as the register number; the correct
+value is `(Vn << 1) | N` with N = bit 7 (`vmov s12, r0` = `0xEE060A10` -> Vn=6, N=0 -> s12), as
+verified with devkitARM itself. Two new probes in `nx/hosttest/asmtest.S` prove it: they write the
+single register, *clobber the aliased register with an arithmetic op*, then read it back:
+
+    vmov_single_probe:      vmov s12, r0 ; vadd.f32 s6, s6, s6 ; vmov r0, s12
+    vmov_single_probe_odd:  vmov s7,  r0 ; vadd.f32 s3, s3, s3 ; vmov r0, s7
+
+With the old decoder the differential suite fails (`r[10] = 313808504` vs `305419896`); with the fix it
+prints RESULTADO: OK. This was also the reason gameswf's `log2(size)` got a garbage argument: the
+chain `vmov s12, r0` -> `vcvt.f32.s32 s15, s12` -> `vcvt.f64.f32 d6, s15` produced garbage in d6, so
+the hash capacity never grew (rounds 45-49).
+
+**Consequence, and the new blocker**: with correct floats the game no longer races past the audio
+setup. It now stops right after
+
+    [350] I juego: SoundManager constructor..
+    [350] I CFRunLoopRunInMode(0.050) hilo=bg desde ...
+
+and the game thread sits in its run loop (`bg_runloop` + `ns_run_timers`, idle). The earlier
+"Flash-menu textures" progress was an artifact of the corrupted float values, so the audio/menu
+bring-up depends on an event this HLE never delivers.
+
+Tried, no change: polling the secondary run loop instead of honouring the interval (`bg_runloop(0)`);
+firing timers regardless of the owning thread (`t->owner != me` removed). `CFRunLoopRunInMode` now
+clamps its interval to 50 ms in both paths (a `distantFuture`/corrupt value would spin the main
+thread forever).
+
+Next:
+1. Find what the game waits for after `SoundManager`: `NX_OBJC_TRACE=1` message trace around that
+   point; check whether an `NSTimer`/`performSelector:afterDelay:` was scheduled *on the game thread*
+   and whether `ns_run_timers` fires it (the owner test), and whether the Vox thread posts an
+   `NSNotificationCenter` notification the game is waiting on.
+2. Compare against `src/port_progress.md` (the working Vita log) around the same point - the Vita port
+   also had to deal with `MPMediaLibrary`/`MPMusicPlayerController` being stubs.

@@ -69,6 +69,17 @@ int run_all(int *out) {
     out[n++] = 0x1234;
     out[n++] = 0x4321;
 #endif
+    // ---- VMOV core <-> single register round trip (register = (Vn<<1)|N)
+#ifdef GUEST
+    {
+        unsigned vmov_single_probe(unsigned), vmov_single_probe_odd(unsigned);
+        out[n++] = (int)vmov_single_probe(0x12345678u);
+        out[n++] = (int)vmov_single_probe_odd(0x0BADF00Du);
+    }
+#else
+    out[n++] = 0x12345678;
+    out[n++] = 0x0BADF00D;
+#endif
     // ---- shifted operands + CS-conditioned selects (the pattern libgcc __udivsi3 uses)
     {
         volatile u32 a = 320, b = 1280, c = 5, d = 3;

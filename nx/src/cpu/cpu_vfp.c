@@ -243,8 +243,13 @@ int nx_vfp_mcr_mrc(Cpu *c, uint32_t insn, int is_read) {
         return 1;
     }
     if (opc1 != 0) return 0;
-    if (is_read) c->r[rt] = sbits(c, crn);
-    else set_s(c, crn, c->r[rt]);
+    // VMOV entre un registro ARM y uno *single*: el registro es (Vn << 1) | N, con N = bit 7
+    // (`vmov s12, r0` = 0xEE060A10 -> Vn=6, N=0 -> s12). Usar Vn a secas escribia s6.
+    {
+        int vs = (int)((crn << 1) | ((insn >> 7) & 1));
+        if (is_read) c->r[rt] = sbits(c, vs);
+        else set_s(c, vs, c->r[rt]);
+    }
     return 1;
 }
 

@@ -2335,7 +2335,7 @@ static int cf_runLoopRunInMode(id mode, uint32_t lo, uint32_t hi, int ret_after)
     }
 #endif
     if (!is_main_thread()) { // hilo de juego de Gameloft: MoviePlayer playMovie espera su NSTimer ac?
-        bg_runloop(secs);
+        bg_runloop(secs);    // acotado a 50 ms arriba: este HLE no tiene fuentes que despierten el bucle
         return 3;
     }
     double end = mono() + secs;
