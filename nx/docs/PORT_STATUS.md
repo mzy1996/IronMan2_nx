@@ -1840,3 +1840,27 @@ does reach its menu.
 State of the port: the game boots, loads all assets, runs its state machine at a plausible frame rate
 (1807 frames in 40 s), the 2D/present path renders correctly, and the only thing still missing is the
 scene's projection, which the game itself supplies malformed (zero x scale and a missing last column).
+
+### Round 77 - the malformed matrix is handed to GL by the game itself
+
+`NX_GLSTACK=1` (new) dumps the guest stack at the first call of every GL function, so the caller can be
+identified.  The GL calls come from the render thread (`ThreadRoutine`), as expected, and the 2D matrix
+is loaded from a stack local whose contents never appear in any store watchpoint - i.e. **the game never
+writes those 16 floats**; it passes a pointer to stack memory it did not fill.
+
+Cross-checks that close the remaining hypotheses:
+
+* `glOrthof`, `glOrthox`, `glFrustumf`, `glLoadMatrixf` (including `glLoadMatrixx`) were re-read and are
+  correct, with `m[15] = 1` where it belongs;
+* `CCameraQuatSceneNode::recalculateProjectionMatrix()` **is** called (3 times) and
+  `recalculateViewArea()` once, but `getProjectionMatrix()` is **never** called - so the malformed matrix
+  does not come from the camera either;
+* `PORT_ROTATION` was switched to 0 and the matrix came out byte-for-byte identical, so the rotation
+  configuration is not involved;
+* the camera setters receive sane arguments (FOV 45 deg, near 0.1, far 15000, aspect 0.667).
+
+So the game composes that 2D matrix through a path whose output we still get wrong, and the matrix is
+the *symptom*, not the cause.  Value shape for the next session: `m12 = 1`, `m1 = -1`,
+`m5 = 0.00625 = 2/320`, `m0 ~ -2.7e-10` (i.e. cos(90 deg)), `m15 = 0` - a 90-degree rotation combined
+with a 2/320 scale and a missing last column, which is exactly what a **partially written matrix** looks
+like.

@@ -275,7 +275,25 @@ uint32_t nx_sys_dispatch(Cpu *c) {
         return 0;
     }
 
-    case NX_SYS_GL: return nx_gl_call(a0, a1, (const uint32_t *)nx_gptr(a2));
+    case NX_SYS_GL: {
+        // NX_GLSTACK=1: volcar la pila del invitado en la primera llamada de cada funcion GL, para
+        // saber desde que codigo del juego se llama (util para las matrices corruptas).
+        {
+            static int seen[256];
+            uint32_t fn = a0 & 0xFF;
+            if (getenv("NX_GLSTACK") && fn < 256 && !seen[fn]) {
+                seen[fn] = 1;
+                uint32_t sp = c->r[13];
+                nx_logf("[GLSTK] gl#%u sp=0x%08X lr=0x%08X", fn, sp, c->r[14]);
+                for (int i = 0; i < 512; i++) {
+                    uint32_t v = 0;
+                    if (nx_guest_ok(sp + i * 4, 4)) { memcpy(&v, nx_guest_ptr(sp + i * 4), 4); }
+                    if (v >= 0x98001000u && v < 0x984C8000u) nx_logf("[GLSTK]   +%02d 0x%08X (codigo)", i * 4, v);
+                }
+            }
+        }
+        return nx_gl_call(a0, a1, (const uint32_t *)nx_gptr(a2));
+    }
     case NX_SYS_GL_HOST: return (uint32_t)nx_gl_host(a0, a1, a2);
 
     case NX_SYS_INPUT: {
