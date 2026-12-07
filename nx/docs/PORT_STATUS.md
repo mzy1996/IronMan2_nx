@@ -921,3 +921,37 @@ Next:
    wrong step pins it to VFP double conversion (differential-test the exact instruction sequence).
 3. Workaround for bring-up (if needed): raise the initial capacity for this hash type (patch the
    constant 8 / the init call) so the menu's hash never fills.
+
+## Round 46 - why the gameswf hash never grows: `log2()` in the guest returns 0
+
+The capacity computation of round 45 is `capacity = 1 << (int)(log2(size-1) + 0.5)`, and in the guest
+`log2` returns **0**, so the capacity is always clamped to 8 and the hash fills up.
+
+A guest-side self test (raw bit patterns through `union`, no varargs doubles) isolates it:
+
+    arg     = 402E0000.00000000    (15.0)
+    log     = 4005AA16.394D481F    (2.70805)  correct
+    sqrt    = 400EFBDE.B14F4EDA    (3.87298)  correct
+    log2    = 00000000.00000000    (0.0)      WRONG
+
+newlib's `log2(x)` is literally `log(x) / 0x3fe62e42fefa39ef` (see `log2` at `0x900f0ed0` in the
+shim), so the `log` half is fine and the failure is in the **double division** or in the constant
+load inside `log2`. More measurements in the same harness:
+
+    15/3   = 40080000.00000000    (3.0)      WRONG  (should be 5.0 = 40140000.00000000)
+    15/ln2 = 4035A3F2.EED8CACE    (21.64)    correct
+    3/ln2  = 40114FF5.8BE0A23F    (4.328)    correct
+    15*ln2 = 4024CB5E.CF0A9...    (10.397)   correct
+
+i.e. `vdiv.f64`/`__aeabi_ddiv` is right for most operands and wrong for at least one case (result =
+the divisor). The interpreter's VFP dyadic dispatch (`nx_vfp_cdp` -> `vfp_op_scalar`, opc1==4 ->
+`r = a / b`) and the register decoders are the place to look; the differential test only covers
+`vdiv.f64 d6,d2,d3` / `d6,d5,d7` style encodings, so a register/encoding corner is not covered.
+
+Next:
+1. Extend `nx/hosttest/guest_tests.c` with a matrix of `vdiv.f64` register combinations (destination
+   equal to a source, high registers d8-d15, constant divisors, negative/denormal operands) and
+   diff against native to pin the exact encoding that breaks.
+2. Check `vd_d/vn_d/vm_d` decoding for those encodings (bit 22 / bit 7 / bit 5 split) and whether
+   `dput` aliasing when vd == vn or vd == vm writes before the operands are read.
+3. Once fixed, `log2` works, gameswf's hash grows, and the Flash menu load should complete.

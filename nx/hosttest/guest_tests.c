@@ -168,6 +168,25 @@ int run_all(int *out) {
         out[n++] = (int)d;
         out[n++] = (int)(d * 100.0);
     }
+    // ---- double division (libgcc __aeabi_ddiv / __divdf3, i.e. soft-float)
+    {
+        union {
+            double d;
+            u32 u[2];
+        } q;
+        volatile double num = 2.70805020110221, den = 0.6931471805599453;
+        q.d = num / den;
+        out[n++] = (int)q.u[1];
+        out[n++] = (int)q.u[0];
+        volatile double a = 15.0, b = 0.6931471805599453;
+        q.d = a / b;
+        out[n++] = (int)q.u[1];
+        out[n++] = (int)q.u[0];
+        volatile double c = 1.0;
+        q.d = c / 3.0;
+        out[n++] = (int)q.u[1];
+        out[n++] = (int)q.u[0];
+    }
     // ---- function pointers (indirect calls)
     {
         int (*fp[3])(int) = {0, 0, 0};

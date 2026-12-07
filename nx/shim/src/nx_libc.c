@@ -1,5 +1,6 @@
 // newlib glue for the guest runtime: every request becomes an nx syscall.
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -25,6 +26,17 @@ void nx_shim_init(void) {
         char b[160];
         snprintf(b, sizeof b, "selftest int=%d uint=%u ll=%llu hex=%08X str=%s", 320, 480u,
                  1234567890123ull, 0xABCDEF, "ok");
+        nx_sys2(NX_SYS_LOG, 0, (uint32_t)b);
+    }
+    { // libm/VFP dobles: gameswf calcula la capacidad de sus hash con log2() (import _log2).
+        // NOTA (round 46): log2() del guest devuelve 0 aunque log() es correcto; ver PORT_STATUS.
+        char b[120];
+        union {
+            double d;
+            uint32_t u[2];
+        } r;
+        r.d = log2(15.0);
+        snprintf(b, sizeof b, "selftest log2(15)=%08X.%08X", r.u[1], r.u[0]);
         nx_sys2(NX_SYS_LOG, 0, (uint32_t)b);
     }
     _impure_ptr = &_impure_data;
