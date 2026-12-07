@@ -382,9 +382,6 @@ void glGetDoublev(GLenum pname, GLdouble *data) {
 GLenum glGetError(void) {
     return 0;
 }
-void glGetFloatv(GLenum pname, GLfloat *data) {
-    (void)pname; (void)data;
-}
 void glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLenum pname, GLint *params) {
     (void)target; (void)attachment; (void)pname; (void)params;
 }

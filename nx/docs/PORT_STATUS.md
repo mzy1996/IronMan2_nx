@@ -1750,3 +1750,33 @@ so the game is filling a client buffer in place and drawing ranges of it. The ne
 therefore **when that buffer is written**: a store watchpoint on its guest address will show whether the
 game fills it before each draw (and we are reading too early / from the wrong address) or never fills it
 at all.
+
+### Round 74 - `glGetFloatv` was a no-op: the game saved its matrices into a void
+
+Tracing the matrices the game loads right before a scene draw finally showed the pattern:
+
+    [GLSOFT] strip v0=(160.0,240.0) mv0=0.0000 proj0=-0.0000
+    [GLSOFT]   load#0 mode=1 guest=0xA0850BF8 m0=-4.37114e-08 m5=0 m12=0 m15=0
+    [GLSOFT]   load#1 mode=0 guest=0x90132558 m0=0 m5=0 m12=0 m15=0
+    [GLSOFT]   load#2 mode=0 guest=0xA0C0D4AC m0=0.000208333 m5=0.0003125 m12=-1 m15=1
+    [GLSOFT]   load#3 mode=0 guest=0x90132558 m0=0 m5=0 m12=0 m15=0
+
+`0x90132558` is **shim memory**, not game memory, and the matrix there is all zeros.  The game is
+saving a matrix with `glGetFloatv(...)` and restoring it with `glLoadMatrixf(...)`; `glGetFloatv` was a
+`(void)pname; (void)data;` stub, so the save buffer was never written and the restore loaded zeros -
+wiping the modelview for every 2D draw, which collapses the whole scene onto the centre of the screen.
+
+`glGetFloatv` is now implemented for `GL_MODELVIEW_MATRIX`, `GL_PROJECTION_MATRIX`, `GL_TEXTURE_MATRIX`,
+`GL_VIEWPORT`, `GL_CURRENT_COLOR`, `GL_COLOR_CLEAR_VALUE`, `GL_DEPTH_RANGE`, `GL_POINT_SIZE` and
+`GL_LINE_WIDTH`, and the stub was removed from the null backend.
+
+Effect: the modelview at the scene draw is now real (`mv0=0.0002` instead of `0`).
+
+What is still wrong is the *projection* the game hands over: it is a matrix with a zero last column
+(`m[15]=0`, `m[3]=m[7]=m[11]=0`) and `m[0] ~ -4.4e-08`, i.e. the x scale is zero as well.  Store
+watchpoints on its last word show only `memset`s from unrelated allocations, so the game writes only
+part of it - most likely the camera matrix is built by copying 12 floats into a 16-float buffer, or the
+camera's `recalculateViewArea` still computes something wrong upstream.
+
+Next: watch the camera's output matrix (the one at `0xA0850BF8`) word by word during one frame to see
+which of the 16 words are ever written.

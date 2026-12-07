@@ -110,13 +110,38 @@ static void mat_mul(float *dst, const float *a, const float *b) { // dst = a * b
     memcpy(dst, r, sizeof(r));
 }
 
+// glGetFloatv: el juego guarda y restaura sus matrices con glGetFloatv + glLoadMatrixf.  Con el stub
+// vacio recibia ceros y las volvia a cargar como matriz todo-cero, colapsando la escena al centro.
+void glGetFloatv(GLenum pname, GLfloat *data) {
+    if (!data) return;
+    switch (pname) {
+    case 0x0BA6: memcpy(data, g_mv.m, 16 * sizeof(float)); return;   // MODELVIEW_MATRIX
+    case 0x0BA7: memcpy(data, g_proj.m, 16 * sizeof(float)); return; // PROJECTION_MATRIX
+    case 0x0BA8: memcpy(data, g_texm.m, 16 * sizeof(float)); return; // TEXTURE_MATRIX
+    case 0x0BA2: data[0] = (float)g_viewport[0]; data[1] = (float)g_viewport[1]; // VIEWPORT
+                 data[2] = (float)g_viewport[2]; data[3] = (float)g_viewport[3]; return;
+    case 0x0B00: data[0] = g_cur_color[0]; data[1] = g_cur_color[1]; // CURRENT_COLOR
+                 data[2] = g_cur_color[2]; data[3] = g_cur_color[3]; return;
+    case 0x0C22: data[0] = g_clear[0]; data[1] = g_clear[1]; data[2] = g_clear[2]; data[3] = g_clear[3]; return;
+    case 0x0B70: data[0] = 0.0f; data[1] = 1.0f; return;             // DEPTH_RANGE
+    case 0x0B11: data[0] = 1.0f; return;                             // POINT_SIZE
+    case 0x0B21: data[0] = 1.0f; return;                             // LINE_WIDTH
+    default: return;
+    }
+}
 void glMatrixMode(GLenum mode) {
+    { static int d; if (d < 10) { d++; nx_logf("[GLSOFT] MatrixMode 0x%04X", mode); } }
     if (mode == GL_PROJECTION) g_cur = &g_proj;
     else if (mode == GL_TEXTURE) g_cur = &g_texm;
     else g_cur = &g_mv;
 }
 void glLoadIdentity(void) { mat_identity(g_cur->m); }
+static struct { int mode; uint32_t g; float m0, m5, m12, m15; } g_mring[8];
+static int g_mring_n;
 void glLoadMatrixf(const GLfloat *m) {
+    if (m) { int i = g_mring_n++ & 7; g_mring[i].mode = (g_cur == &g_proj) ? 1 : (g_cur == &g_mv) ? 0 : 2;
+             g_mring[i].g = (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base;
+             g_mring[i].m0 = m[0]; g_mring[i].m5 = m[5]; g_mring[i].m12 = m[12]; g_mring[i].m15 = m[15]; }
     {   // Diagnostico: puntero de invitado + los 16 floats de la primera matriz de un frame.
         static int d;
         if (d < 500 && m) {
@@ -523,6 +548,7 @@ void glDeleteBuffers(GLsizei n, const GLuint *ids) {
             }
 }
 void glBindBuffer(GLenum target, GLuint id) {
+    { static int n; if (id) n++; static int d; if ((d++ % 300) == 0) nx_logf("[GLSOFT] BindBuffer total=%d con_id_distinto=%d", d, n); }
     if (target == GL_ELEMENT_ARRAY_BUFFER) g_bound_elem_buf = id;
     else g_bound_array_buf = id;
 }
@@ -577,8 +603,12 @@ void glDisableClientState(GLenum a) {
     else if (a == GL_COLOR_ARRAY) g_ca.on = 0;
 }
 static float read_f(GLenum type, const uint8_t *p);  // definida mas abajo
+static int g_vp_calls;
 
 void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *p) {
+    g_vp_calls++;
+    { static const void *last; static int d; if (p != last && g_vp_calls > 2000 && d < 12) { d++; last = p; uint32_t g = p ? (uint32_t)((const uint8_t *)p - g_guest_mem) + g_guest_base : 0;
+        nx_logf("[GLSOFT] VP cambia -> 0x%08X (size=%d stride=%d buf=%u)", g, size, stride, g_bound_array_buf); } }
     TRACE("VertexPointer size=%d type=0x%04X stride=%d p=%p buf=%u", size, type, stride, p, g_bound_array_buf);
     {   // Diagnostico: puntero de invitado + primeros vertices, para ver si el array tiene datos.
         static int d;
@@ -895,7 +925,11 @@ static void draw_range(GLenum mode, const int *idx, int n) {
             int a = idx[i], b = idx[i + 1], c = idx[i + 2];
             if (i & 1) { int t = a; a = b; b = t; }
             if (fetch_vertex(a, &v[0]) && fetch_vertex(b, &v[1]) && fetch_vertex(c, &v[2])) {
-                { static int d; if (d < 4 && n > 8) { d++; nx_logf("[GLSOFT] strip v0=(%.1f,%.1f) v1=(%.1f,%.1f) v2=(%.1f,%.1f)", v[0].x,v[0].y,v[1].x,v[1].y,v[2].x,v[2].y); } }
+                { static int d; if (d < 8 && n > 8) { d++;
+                    nx_logf("[GLSOFT] strip v0=(%.1f,%.1f) mv0=%.4f proj0=%.4f", v[0].x,v[0].y, g_mv.m[0], g_proj.m[0]);
+                    for (int q = 0; q < 4; q++) { int ix = (g_mring_n - 4 + q) & 7;
+                        nx_logf("[GLSOFT]   load#%d mode=%d guest=0x%08X m0=%g m5=%g m12=%g m15=%g", q,
+                                g_mring[ix].mode, g_mring[ix].g, g_mring[ix].m0, g_mring[ix].m5, g_mring[ix].m12, g_mring[ix].m15); } } }
                 raster_tri(&v[0], &v[1], &v[2]);
             }
         }
@@ -937,7 +971,8 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 }
 
 void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
-    { static int a, b; if (g_bound_fbo) a++; else b++; static int d; if ((d++ % 200) == 0) nx_logf("[GLSOFT] DrawElements fbo=%d count=%d mode=0x%04X va=%d ptr=%p vbuf=%u avbuf=%u ebuf=%u idx=%p", a, count, mode, g_va.on, g_va.ptr, g_va.buf, g_bound_array_buf, g_bound_elem_buf, indices); }
+    { static int a, b; if (g_bound_fbo) a++; else b++; static int d; if ((d++ % 200) == 0) { uint32_t gv = g_va.ptr ? (uint32_t)((const uint8_t *)g_va.ptr - g_guest_mem) + g_guest_base : 0; uint32_t gi = indices ? (uint32_t)((const uint8_t *)indices - g_guest_mem) + g_guest_base : 0;
+        { int nz = 0, first = -1; const float *fp = (const float *)resolve_ptr(g_va.ptr, g_va.buf); for (int k = 0; k < 512 && fp; k++) { if (fp[k] != 0.0f) { nz++; if (first < 0) first = k; } } nx_logf("[GLSOFT] DrawElements fbo=%d count=%d va=%d vguest=0x%08X nz=%d f=[%g %g %g | %g %g %g | %g %g %g]", a, count, g_va.on, gv, nz, fp?fp[0]:0,fp?fp[1]:0,fp?fp[2]:0,fp?fp[3]:0,fp?fp[4]:0,fp?fp[5]:0,fp?fp[6]:0,fp?fp[7]:0,fp?fp[8]:0); } } }
     TRACE("DrawElements mode=0x%04X count=%d verts=%d target=%s", mode, count, g_va.on, g_fb == g_main_fb ? "main" : "fbo");
     if (count <= 0 || !indices || count > 65536) return;
     const void *ibase = resolve_ptr(indices, g_bound_elem_buf);

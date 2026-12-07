@@ -17,7 +17,7 @@ glDisableClientState glVertexPointer glTexCoordPointer glColorPointer glDrawArra
 glGenFramebuffers glBindFramebuffer glFramebufferTexture2D glFramebufferRenderbuffer glDeleteFramebuffers
 glGenRenderbuffers glBindRenderbuffer glRenderbufferStorage glDeleteRenderbuffers
 glGenBuffers glDeleteBuffers glBindBuffer glBufferData glBufferSubData
-glLoadMatrixx glMultMatrixx glTranslatex glRotatex glScalex glFrustumx""".split()
+glLoadMatrixx glMultMatrixx glTranslatex glRotatex glScalex glFrustumx glGetFloatv""".split()
 
 src = open(PATH, encoding="utf-8", errors="surrogateescape").read().splitlines(keepends=True)
 out = []
