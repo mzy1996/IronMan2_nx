@@ -1998,3 +1998,33 @@ So the remaining question is now narrow and precise: **which element layout does
 use for these `CMatrix4`s**, and therefore whether the host's `glLoadMatrixf` should transpose.  Note
 that the present quad (which renders correctly) uses a matrix built by the same driver, so the answer
 has to be consistent with both.
+
+### Round 82 - the 2D matrix is an ortho rotated 90 degrees, and the rotate loses m[15]
+
+Capturing the two paths separately finally shows they are different in kind:
+
+* the **present quad** (which renders correctly) does not go through `glLoadMatrixf` at all - it uses
+  `glOrthof(0, 960, 544, 0, -1, 1)`, so its matrix is built by *our* code and is a textbook ortho
+  (`m0 = 2/960`, `m5 = -2/544`, `m12 = -1`, `m13 = 1`, `m15 = 1`);
+* the **2D menu path** loads a `CMatrix4` through `glLoadMatrixf`, and that matrix is
+  `M[0] = 2/320 = 0.00625`, `M[5] = -2/480`, `M[11] = -1`, `M[12] = -1`, `M[13] = 1`, `M[15] = 1`
+  before the multiply - i.e. a perfectly good ortho **plus a stray `-1` at `M[11]`** - and after the
+  multiply by the 90-degree rotation it becomes
+  `[-2.73e-10, -1, 0, 4.37e-08 | -0.00625, 0.00625, 0, 0 | 0, 319.996, 0, 0 | 1, 0.00625, 0, 0]`.
+
+Read as a rotation of an ortho, that matrix is *correct*: the x scale has moved to `M[1]`/`M[4]` (the
+90-degree rotation) and the translation is there.  What destroys it is that **`M[15]` arrives as 0**, so
+`w' = M[3]*x ~ 4.4e-8 * x` and the perspective divide explodes - which is exactly the absurd screen
+coordinates the rasterizer reports.
+
+An unconditional transpose was tried (`NX_GLTRANSPOSE=1`, the earlier conditional one never fired
+because it required `|M[11]| < 1e-6` and this matrix has `M[11] = -1`).  It does not help: `M[15]` is on
+the diagonal and is invariant under transposition, and `M[0]` stays ~0 in both layouts.
+
+So the remaining defect is precisely "the rotate step produces a matrix whose `M[15]` is 0", and since
+`sim_matrix_block.py` proved the interpreter executes that block exactly as the ISA specifies, the
+cause is the **element layout convention** the game's `CMatrix4` uses versus the one the block assumes.
+Under row-major semantics the same product would end with `M[15] = 1`.
+
+Next: settle Irrlicht's `matrix4` layout from its own code in the image (the `buildProjectionMatrix*`
+and `operator*` implementations) and match it in the guest's `glLoadMatrixf` wrapper.

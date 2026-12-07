@@ -139,7 +139,15 @@ void glLoadIdentity(void) { mat_identity(g_cur->m); }
 static struct { int mode; uint32_t g; float m0, m5, m12, m15; } g_mring[8];
 static int g_mring_n;
 void glLoadMatrixf(const GLfloat *m) {
-    { static int d; if (d < 10 && g_cur == &g_proj) { d++; nx_logf("[GLSOFT] proj-load guest=0x%08X m0=%g m5=%g m12=%g m15=%g", (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base, m[0], m[5], m[12], m[15]); } }
+    { static int d; if (d < 4 && g_cur == &g_proj && m && m[0] < 0.005f && m[0] > 0.0f) { d++; nx_logf("[GLSOFT] proj-load guest=0x%08X [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]", (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base, m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]); } }
+    // NX_GLTRANSPOSE=1: transpone las matrices al cargarlas (experimento; ver PORT_STATUS 82).\n    // No arregla el problema porque m[15] esta en la diagonal y el transpuesto lo deja igual.
+    if (m && getenv("NX_GLTRANSPOSE")) {
+        float t4[16];
+        for (int r = 0; r < 4; r++)
+            for (int cc = 0; cc < 4; cc++) t4[cc * 4 + r] = m[r * 4 + cc];
+        memcpy(g_cur->m, t4, sizeof(t4));
+        return;
+    }
     if (m) { int i = g_mring_n++ & 7; g_mring[i].mode = (g_cur == &g_proj) ? 1 : (g_cur == &g_mv) ? 0 : 2;
              g_mring[i].g = (uint32_t)((const uint8_t *)m - g_guest_mem) + g_guest_base;
              g_mring[i].m0 = m[0]; g_mring[i].m5 = m[5]; g_mring[i].m12 = m[12]; g_mring[i].m15 = m[15]; }
