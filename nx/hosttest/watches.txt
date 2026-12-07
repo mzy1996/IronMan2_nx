@@ -1,1 +1,3 @@
-0x980998BC 0 0 -1 0 0
+# matriz en 0xA0CACDCC con muchos hits para no agotar el presupuesto
+store 0xA0CACDCC 400
+store 0xA0CACE08 400

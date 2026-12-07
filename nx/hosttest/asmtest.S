@@ -94,3 +94,85 @@ vldr_neg_probe:
     pop     {r4, pc}
 
     .ltorg
+
+@ Replica exacta del bloque que Irrlicht usa para multiplicar matrices (COpenGLESDriver::
+@ setRenderStates2DMode, 0x28d678-0x28d6d8).  sv_matmul_probe(float *out) deja out[0..15] = M1*M2,
+@ con M1 = identidad y M2 = diag(2,3,4,1).
+    .global sv_matmul_probe
+    .type sv_matmul_probe, %function
+sv_matmul_probe:
+    push    {r4, r5, lr}
+    sub     sp, sp, #208
+    mov     r5, r0
+    mov     r0, #0
+    mov     r1, sp
+    mov     r2, #52
+1:  str     r0, [r1], #4
+    subs    r2, r2, #1
+    bne     1b
+
+    ldr     r0, =0x3F800000
+    str     r0, [sp, #0]
+    str     r0, [sp, #20]
+    str     r0, [sp, #40]
+    str     r0, [sp, #60]
+    ldr     r0, =0x40000000
+    str     r0, [sp, #64]
+    ldr     r0, =0x40400000
+    str     r0, [sp, #80]
+    ldr     r0, =0x40800000
+    str     r0, [sp, #96]
+    ldr     r0, =0x3F800000
+    str     r0, [sp, #112]
+
+    mov     r0, #0x00030000
+    vmsr    fpscr, r0
+
+    add     r3, sp, #0
+    add     lr, sp, #64
+    add     r4, sp, #128
+
+    vldmia  r3, {s8-s23}
+    vldmia  lr!, {s0-s3}
+    vmul.f32 s24, s8, s0
+    vmla.f32 s24, s12, s1
+    vldmia  lr!, {s4-s7}
+    vmla.f32 s24, s16, s2
+    vmla.f32 s24, s20, s3
+    vstmia  r4!, {s24-s27}
+    vmul.f32 s28, s8, s4
+    vmla.f32 s28, s12, s5
+    vldmia  lr!, {s0-s3}
+    vmla.f32 s28, s16, s6
+    vmla.f32 s28, s20, s7
+    vstmia  r4!, {s28-s31}
+    vmul.f32 s24, s8, s0
+    vmla.f32 s24, s12, s1
+    vldmia  lr, {s4-s7}
+    vmla.f32 s24, s16, s2
+    vmla.f32 s24, s20, s3
+    vstmia  r4!, {s24-s27}
+    vmul.f32 s28, s8, s4
+    vmla.f32 s28, s12, s5
+    vmla.f32 s28, s16, s6
+    vmla.f32 s28, s20, s7
+    vstmia  r4!, {s28-s31}
+
+    mov     r0, #0
+    vmsr    fpscr, r0
+
+    @ volcar directamente s24..s31 (lo que calcularon las operaciones) para separar
+    @ el fallo del calculo del fallo del vstmia
+    vstmia  r5!, {s24-s27}
+    vstmia  r5!, {s28-s31}
+    add     r1, sp, #128
+    vldmia  r1, {s0-s3}
+    vstmia  r5!, {s0-s3}
+    add     r1, r1, #16
+    vldmia  r1, {s0-s3}
+    vstmia  r5!, {s0-s3}
+
+    add     sp, sp, #208
+    pop     {r4, r5, pc}
+
+    .ltorg

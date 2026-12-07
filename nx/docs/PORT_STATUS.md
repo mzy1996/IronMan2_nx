@@ -1864,3 +1864,46 @@ the *symptom*, not the cause.  Value shape for the next session: `m12 = 1`, `m1 
 `m5 = 0.00625 = 2/320`, `m0 ~ -2.7e-10` (i.e. cos(90 deg)), `m15 = 0` - a 90-degree rotation combined
 with a 2/320 scale and a missing last column, which is exactly what a **partially written matrix** looks
 like.
+
+### Round 78 - **the 2D matrix is corrupted by a VFP short-vector block**, and the block is reproducible
+
+Tracing the caller of `glLoadMatrixf` with `__builtin_return_address` (guest side, `gles.c`) gave
+`0x9828D558`, inside `irr::video::COpenGLESDriver::setRenderStates2DMode`.  With store watchpoints on
+the matrix words (400 hits, so earlier unrelated stack writes cannot exhaust the budget) the whole story
+appears in one frame:
+
+    0xA0CACDCC <- 0x3F800000  pc=0x9828D480   m[0]  = 1.0     <- built as identity
+    0xA0CACE08 <- 0x3F800000  pc=0x9828D488   m[15] = 1.0     <- built as identity
+    0xA0CACDCC <- 0x3BCCCCCD  pc=0x9828D504   m[0]  = 0.00625 <- 2/width, correct
+    0xA0CACDCC <- 0xAF9630F2  pc=0x9828D694   m[0]  = garbage <- overwritten!
+    0xA0CACE08 <- 0x00000000  pc=0x9828D6D8   m[15] = 0       <- overwritten!
+
+`0x28d694` and `0x28d6d8` are `vstmia r4!, {s24-s27}` / `{s28-s31}`, the tail of a **VFP short-vector
+matrix multiply**:
+
+    28d674: vmsr  fpscr, r0            @ LEN=3, STRIDE=1
+    28d678: vldmia r3, {s8-s23}        @ matrix
+    28d67c: vldmia lr!, {s0-s3}
+    28d680: vmul.f32 s24, s8, s0
+    28d684: vmla.f32 s24, s12, s1
+    28d688: vldmia lr!, {s4-s7}
+    28d68c: vmla.f32 s24, s16, s2
+    28d690: vmla.f32 s24, s20, s3
+    28d694: vstmia r4!, {s24-s27}
+    ... (x4 rows)
+
+So the interpreter computes the 2D projection itself and gets it wrong.  A probe reproducing that exact
+sequence was added to `asmtest.S` (`sv_matmul_probe`: M1=identity, M2=diag(2,3,4,1), out=M1*M2 must be
+M2) and it **fails**, confirming the block is the bug:
+
+| | s24..s27 | s28..s31 |
+|---|---|---|
+| nativo | (2,0,0,0) | (0,3,0,0) |
+| interprete | (4,0,1,0) | (1,0,1,0) |
+
+`NX_SV=1` confirms the parameters the vector loop sees are right (`fpscr=00030000 n=4 stride=1`), so the
+defect is in how the re-encoded per-element operation is applied, not in the LEN/STRIDE decode.
+
+The probe is kept in `asmtest.S` but not called from `guest_tests.c`, so the differential suite stays
+green until the block is fixed; that is the next thing to do (single-step the 9 instructions above with
+a register watch on s0-s7/s8-s23 and compare against the expected element-by-element product).

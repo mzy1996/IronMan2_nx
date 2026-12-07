@@ -243,6 +243,7 @@ void nx_vfp_cdp(Cpu *c, uint32_t insn) {
         int stride = (((c->fpscr >> 20) & 3) == 1) ? 2 : 1;
         int n = (int)((c->fpscr >> 16) & 7) + 1;
         int vd = vd_s(insn), vn = vn_s(insn), vm = vm_s(insn);
+        { static int d; if (d < 6 && getenv("NX_SV")) { d++; nx_logf("[SV] fpscr=%08X n=%d stride=%d insn=%08X", c->fpscr, n, stride, insn); } }
         uint32_t saved = c->fpscr;
         c->fpscr &= ~FPSCR_LEN;
         for (int i = 0; i < n; i++) {
