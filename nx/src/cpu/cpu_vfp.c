@@ -2,6 +2,8 @@
 // port had to rewrite to NEON: an interpreter can run the original ARMv6 vector code, so the game
 // image stays byte-identical to the IPA.
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../host/nx_log.h"
@@ -35,6 +37,19 @@ static inline int vd_s(uint32_t i) { return (((i >> 12) & 0xF) << 1) | ((i >> 22
 static inline int vn_s(uint32_t i) { return (((i >> 16) & 0xF) << 1) | ((i >> 7) & 1); }
 static inline int vm_s(uint32_t i) { return ((i & 0xF) << 1) | ((i >> 5) & 1); }
 
+// Diagnostico (NX_NAN_TRACE=1): registra el primer punto donde una operacion VFP produce NaN a partir
+// de entradas que no lo eran.  Es la forma de encontrar quien envenena un calculo del juego.
+static void vfp_nan_check(Cpu *c, const char *op, double a, double b, double r) {
+    static int budget = -1;
+    if (budget < 0) budget = getenv("NX_NAN_TRACE") ? 12 : 0;
+    // inf tambien: un 0/0 o una division por cero envenena el resto del calculo
+    int is_nan = (r != r), is_inf = (!is_nan && (r > 1e308 || r < -1e308));
+    if (budget <= 0 || (!is_nan && !is_inf)) return;
+    if ((a != a || a > 1e308 || a < -1e308) && (b != b || b > 1e308 || b < -1e308)) return; // ya venian mal
+    budget--;
+    nx_logf("[NAN] %s a=%g b=%g r=%g pc=0x%08X lr=0x%08X fpscr=0x%08X", op, a, b, r, c->last_pc, c->r[14],
+            c->fpscr);
+}
 static void fpscr_set_nz(Cpu *c, int n, int z) {
     c->fpscr = (c->fpscr & ~(FPSCR_N | FPSCR_Z)) | (n ? FPSCR_N : 0) | (z ? FPSCR_Z : 0);
 }
@@ -143,6 +158,7 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
             break;
         default: return;
         }
+        vfp_nan_check(c, "f64", a, b, r);
         dput(c, vd, r);
         return;
     }
@@ -182,6 +198,7 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
         break;
     default: return;
     }
+    vfp_nan_check(c, "f32", (double)a, (double)b, (double)r);
     sput(c, vd, r);
 }
 

@@ -1565,3 +1565,31 @@ That is where the port stands: interpreter, HLE, GLES1 layer, asset pipeline, ma
 quad are all verified working; what is missing is the game's *scene* fill, which is the first thing to
 chase next (watch the `Sprite` object that owns the buffer and whether its `Update`/draw path runs at
 all).
+
+### Round 67 - the NaN is born in the camera from **instruction words read as floats**
+
+A cheap tracer was added to `cpu_vfp.c` (`NX_NAN_TRACE=1`): whenever a VFP operation produces NaN or
+infinite from finite inputs, it logs the operation, the operands, the pc and the lr. The first hit is:
+
+    [NAN] f32 a=-1.78323e+28 b=-9.99359e+27 r=-inf pc=0x982D4028 lr=0x982D37EC
+    lr -> irr::scene::CCameraQuatSceneNode::recalculateViewArea()
+
+and the operands are the giveaway. Their bit patterns are
+
+    -1.78323e+28 = 0xEE667A22      -9.99359e+27 = 0xEE012A04
+    -2.73376e+28 = 0xEEB0AA44      -1.62077e+28 = 0xEE517AC8
+
+i.e. **ARM instruction words** - and `0xEE012A04` is literally the instruction at `0x2d3fd8` inside
+that same function (`vmla.f32 s4, s2, s8`). So `recalculateViewArea()` is loading its own code bytes
+where it expects float data: a pointer/offset that lands in `__text` instead of the data it wants.
+
+That is the origin of everything downstream: the garbage overflows (finite*finite -> inf) and then
+`inf + (-inf)` -> NaN, which propagates into the view/projection matrices (the zero w row of round 63)
+and into the scene geometry (round 65). It is *not* a floating-point bug: the operands never should
+have been those words.
+
+Most likely causes, in order: an `ldr`/`vldr` whose literal-pool word needs rebasing and is not in
+`rebase.bin` (the conservative set plus `ios_prep.py`'s CodeScan can still miss a word), or a pointer
+that should have been slid and was not. The next step is to watch the load that puts those words in
+the s-registers: a store/load watchpoint on the camera node's fields, or an `NX_CPU` trace of the
+handful of instructions before `0x2d4028`.
