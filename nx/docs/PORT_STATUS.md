@@ -1965,3 +1965,36 @@ the multiply `m15` becomes 0.
 That leaves one question, and it is about matrix *conventions* rather than about the CPU: whether
 Irrlicht stores these `matrix4` in row-major order and expects the GL driver to transpose before
 `glLoadMatrixf`.  If it does, the fix belongs in how matrices are handed to GL, not in the interpreter.
+
+### Round 81 - the game writes the projection element by element; the values are constants
+
+Reading the stores of `setRenderStates2DMode` (all with base `sp+324`, i.e. `CMatrix4::M[]`) gives the
+exact recipe:
+
+    28d478: str r5,  [sp, #364]   M[10] = 1.0        (r5 = 0x3F800000)
+    28d47c: str r5,  [sp, #344]   M[5]  = 1.0
+    28d480: str r5,  [sp, #324]   M[0]  = 1.0
+    28d488: str r5,  [sp, #384]   M[15] = 1.0
+    28d4e8: str r11, [sp, #364]   M[10] = -0.0       (r11 = 0x80000000, immediate)
+    28d4ec: str r9,  [sp, #368]   M[11] = -1.0       (r9 from literal 0x28d84c)
+    28d4f0: str r9,  [sp, #372]   M[12] = -1.0
+    28d4f4: str r5,  [sp, #376]   M[13] = 1.0
+    28d4f8: str r4,  [sp, #380]   M[14] = 0
+    28d504: vstr s15,[sp, #324]   M[0]  = 2/width
+    28d50c: vstr s15,[sp, #344]   M[5]  = 2/height
+
+So `M[0] = 2/320 = 0.00625`, `M[5] = 2/480 = 0.0041667`, `M[12] = -1`, `M[13] = 1`, `M[15] = 1`, and -
+this is the odd part - `M[10] = -0.0` with `M[11] = -1.0`.
+
+An orthographic LH projection wants `M[10] = -1` and `M[11] = 0`, and a perspective wants `M[11] = -1`
+with `M[15] = 0`.  What the game writes is a **mix of the two**, with the `-1` sitting one slot further
+along than either convention needs.  That is exactly the signature of a matrix stored **row-major** and
+interpreted as column-major (or vice versa): the perspective term moves from (2,3) to (3,2).
+
+That also explains why transposing does not rescue `M[15]`: `M[15]` is on the diagonal, so it is
+invariant under transposition, and the multiply at `0x28d678` overwrites it with 0 either way.
+
+So the remaining question is now narrow and precise: **which element layout does the game expect GL to
+use for these `CMatrix4`s**, and therefore whether the host's `glLoadMatrixf` should transpose.  Note
+that the present quad (which renders correctly) uses a matrix built by the same driver, so the answer
+has to be consistent with both.
