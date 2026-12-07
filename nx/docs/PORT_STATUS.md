@@ -1780,3 +1780,32 @@ camera's `recalculateViewArea` still computes something wrong upstream.
 
 Next: watch the camera's output matrix (the one at `0xA0850BF8`) word by word during one frame to see
 which of the 16 words are ever written.
+
+### Round 75 - the projection is transposed *and* broken; neither orientation works
+
+The projection is loaded from a **stack** address every frame (`0xA0CACE90`) and is identical each time:
+
+    m0=-2.73196e-10  m5=0.00625  m12=1  m15=0
+
+so it is a local variable built by the same code every frame - not reused heap memory, as the earlier
+watch suggested.  Testing both orientations with a real scene vertex (2420, 3860):
+
+| lectura | coordenada de pantalla |
+|---|---|
+| column-major (GL) | (-34977572, 5435809163) |
+| row-major (transpuesta) | (-92.7, 239.1) |
+
+Transposing turns the absurd values into plausible ones, so the matrix is *stored* row-major, and an
+automatic transpose on load was tried.  But it only half-fixes it: the transposed projection collapses
+**y** to ~239 for every vertex, so the triangles come out as zero-area slivers.  Neither orientation is
+correct, which means the matrix itself is not a valid projection - the last row/column is zero
+(`m[15]=0`) and the x scale is ~0.
+
+The transpose heuristic was therefore reverted (kept in the log, not in the code): guessing the
+convention would mask a real problem.
+
+Conclusion for this area: the game's projection comes out degenerate no matter how it is read, and its
+x scale is zero, so no scene triangle can ever have area.  Combined with round 73/74 (vertex buffers
+that are allocated and cleared but never filled) the evidence points at the game being stuck before it
+fully initialises its camera/level, rather than at a GL-layer bug.  `glGetFloatv` (round 74) was a real
+bug and is fixed; the rest of the 2D pipeline now works (the present quad renders correctly).

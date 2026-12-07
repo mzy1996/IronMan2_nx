@@ -1,1 +1,9 @@
-0x980998BC 0 0 -1 0 0
+# primeros 4 y ultimos 4 words de la matriz de proyeccion 0xA0850BF8
+store 0xA0850BF8 4
+store 0xA0850BFC 4
+store 0xA0850C00 4
+store 0xA0850C04 4
+store 0xA0850C28 4
+store 0xA0850C2C 4
+store 0xA0850C30 4
+store 0xA0850C34 4
