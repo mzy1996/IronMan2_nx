@@ -572,8 +572,22 @@ void glDisableClientState(GLenum a) {
     else if (a == GL_TEXTURE_COORD_ARRAY) g_tca.on = 0;
     else if (a == GL_COLOR_ARRAY) g_ca.on = 0;
 }
+static float read_f(GLenum type, const uint8_t *p);  // definida mas abajo
+
 void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *p) {
     TRACE("VertexPointer size=%d type=0x%04X stride=%d p=%p buf=%u", size, type, stride, p, g_bound_array_buf);
+    {   // Diagnostico: puntero de invitado + primeros vertices, para ver si el array tiene datos.
+        static int d;
+        if (d < 12) {
+            d++;
+            uint32_t g = p ? (uint32_t)((const uint8_t *)p - g_guest_mem) + g_guest_base : 0;
+            const uint8_t *base = (const uint8_t *)resolve_ptr(p, g_bound_array_buf);
+            nx_logf("[GLSOFT] VertexPointer guest=0x%08X buf=%u size=%d type=0x%04X base=%p v0=%g v1=%g v2=%g v3=%g",
+                    g, g_bound_array_buf, size, type, (void *)base,
+                    size > 0 ? read_f(type, base) : 0.0f, size > 0 ? read_f(type, base + 4) : 0.0f,
+                    size > 0 ? read_f(type, base + 8) : 0.0f, size > 0 ? read_f(type, base + 12) : 0.0f);
+        }
+    }
     g_va.size = size, g_va.type = type, g_va.stride = stride, g_va.ptr = p, g_va.buf = g_bound_array_buf;
 }
 void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *p) {
@@ -850,6 +864,14 @@ static void draw_range(GLenum mode, const int *idx, int n) {
             d++;
             vtx t0;
             int ok = fetch_vertex(idx[0], &t0);
+            {   // los datos pueden rellenarse DESPUES de glVertexPointer: mirar en el momento del draw
+                const uint8_t *b0 = (const uint8_t *)resolve_ptr(g_va.ptr, g_va.buf);
+                if (b0) nx_logf("[GLSOFT] al-draw n=%d raw: %g %g | %g %g | %g %g | %g %g", n,
+                                read_f(g_va.type, b0), read_f(g_va.type, b0 + 4),
+                                read_f(g_va.type, b0 + 8), read_f(g_va.type, b0 + 12),
+                                read_f(g_va.type, b0 + 16), read_f(g_va.type, b0 + 20),
+                                read_f(g_va.type, b0 + 24), read_f(g_va.type, b0 + 28));
+            }
             nx_logf("[GLSOFT] fbodraw mode=0x%04X n=%d ok0=%d v0=(%.1f,%.1f) va_on=%d vtype=0x%04X vsz=%d vstride=%d",
                     mode, n, ok, t0.x, t0.y, g_va.on, g_va.type, g_va.size, g_va.stride);
             nx_logf("[GLSOFT]   proj %.4f %.4f %.4f %.4f | mv %.4f %.4f %.4f %.4f | raw v=(%.3f,%.3f,%.3f,%.3f)",

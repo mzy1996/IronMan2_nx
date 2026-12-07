@@ -1518,3 +1518,24 @@ while no buffer is bound (`buf=0` in the trace) and we are reading a zero-filled
 
 That is the next thing to fix, and it is now cheap to see: log the guest pointer of `glVertexPointer`
 plus the buffer id and the first four vertices for the draws that target the framebuffer object.
+
+### Round 65 - the 3D vertex data itself contains NaN
+
+Reading the client array **at draw time** (not at `glVertexPointer` time, which is too early) settles
+it. The three draw kinds the game issues in one frame:
+
+    n=4 raw: 72 0 | 888 0 | 72 544 | 888 544          <- the present blit quad, correct
+    n=4 raw: 480 320 | 480 0 | 0 320 | 0 0            <- the rotated drawable quad, correct
+    n=6 raw: 0 0 | 0 -nan | 0 0 | 480 0               <- the 3D/2D scene draw: zeros and a NaN
+
+So the blit geometry is fine and the **scene geometry is garbage**: the first vertex is (0,0,0) and the
+second component of the next one is NaN. A NaN in vertex data can only come from the game's own maths
+(0/0, inf-inf, or reading a value that was never written), and it is the same frame whose projection
+matrix has a zero w row - both are symptoms of the game computing nonsense for the 3D path while the
+blit path computes correctly.
+
+That reframes the remaining work: it is not a GL or interpreter bug (both are heavily verified at this
+point), it is a value that reaches the game's scene code as NaN. The next diagnostic is to find where
+that array is filled - the buffer lives at guest `0xA07416C0` on the heap, so a store-watchpoint on it
+(`store 0xA07416C0 n`) will name the writer, and the value it writes will show which of its inputs is
+already NaN.
