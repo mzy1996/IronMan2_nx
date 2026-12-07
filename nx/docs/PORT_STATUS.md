@@ -1366,3 +1366,35 @@ exactly which element is off and therefore which store's writeback is wrong.
 
 Everything above was left out of the suite so it stays green; the probes live in this log, not in
 `guest_tests.c`, because adding any test shifts GCC's allocation and changes which layout fails.
+
+### Round 60 - the arrays are byte-identical; only the accumulator result differs
+
+Following round 59's plan, the whole block was published instead of two samples (`NRESULTS` raised to
+256 and `cpu_test.c`'s result-count guard raised to 250, both harmless changes kept):
+
+* 32 words carrying `buf[0..63]` and 32 words carrying `hbuf[0..31]`, then the byte sum and the final
+  value.
+
+Result: **every one of those 64 words matches between the interpreter and native**, including the byte
+sum (`50`). The only different value is the one after the halfword XOR loop (`-1187544` natively,
+`0x7FFFFFFF` in the interpreter - and `0` in an earlier layout).
+
+That narrows it decisively: the inputs are identical, so the difference is in the loop itself or in how
+its result reaches `out[n]`. The generated code is
+
+    98000530: e1f210b2  ldrh r1, [r2, #2]!     @ LDRH pre-index writeback (verified correct)
+    98000534: e15c0002  cmp  ip, r2
+    98000538: e0233001  eor  r3, r3, r1
+    9800053c: 1afffffb  bne  98000530
+
+with `r2` starting at `sp+214` (first load `sp+216`) and `ip` = `sp+278`, i.e. exactly 32 iterations, and
+`r3` = the byte sum. All of those ingredients were individually verified in rounds 58-59, so the
+remaining suspects are (a) the `eor` flag behaviour in a loop where `cmp` sets the flags and `eor` must
+not, and (b) the store of `sum` itself, which the compiler does not place right after the loop.
+
+Note: `0x7FFFFFFF` is exactly the saturation constant `vfp_to_i32()` returns for an out-of-range
+conversion, which is a strange value for an integer XOR chain and suggests the stored value may be
+coming from a different producer than the loop.
+
+Next: watch the guest at `0x9800053c` (loop branch) and at the store of `out[102]` to see the exact
+values of `r3`/`r1` per iteration; that will show whether the loop count or the accumulator is off.

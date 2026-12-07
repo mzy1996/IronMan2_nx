@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     const int32_t *res = (const int32_t *)(g_guest_mem + (RESULTS_ADDR - GUEST_BASE));
     int n = res[0];
     printf("n=%d\n", n);
-    if (n < 0 || n > 90) { fprintf(stderr, "n invalido\n"); return 1; }
+    if (n < 0 || n > 250) { fprintf(stderr, "n invalido\n"); return 1; }
     for (int i = 0; i < n; i++) printf("r[%d]=%d\n", i, res[1 + i]);
     return c->stop_reason == CPU_STOP_EXIT ? 0 : 1;
 }
