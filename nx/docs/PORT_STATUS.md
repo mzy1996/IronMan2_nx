@@ -1318,3 +1318,20 @@ Next (concrete):
 2. Re-read `nx_vfp_cdp`'s vector loop: element addressing (`vd + i*stride` on *single* registers),
    the `LEN`/`STRIDE` field positions, and whether the "re-issue per element" trick preserves the
    register numbering for the 4-element case.
+
+### Round 58b - VFP short vectors verified (and a note on the layout-sensitive failure)
+
+A self-checking probe was written for short-vector mode (set `FPSCR.LEN=3`, `vmul.f32 s8, s0, s4` over
+4 elements, clear LEN, sum the results): the interpreter returns the same 40 as the scalar reference,
+so **VFP short-vector multiply is correct** and it is not what produces the zero matrices. That
+exonerates the `CMatrix4` theory for the basic case (a longer CMatrix4-shaped sequence - `vmla` chains,
+STRIDE=2, register pairs - is still worth testing).
+
+The probe had to be removed from the differential suite because adding *any* test shifts GCC's
+register allocation and re-triggers a known, still-unexplained failure: the byte/halfword block's
+`sum` comes out 0 in the interpreter (`r[38]` here, `r[34]`/`r[36]` before, depending on layout) while
+the reference gets -1187544. Everything around it (the fills, the following reads) is correct, and the
+suite is green without the extra test, so it is a specific instruction form that only appears for some
+allocations. That is the next CPU target and it is worth fixing before trusting any float/matrix
+result: a silently wrong value in a helper routine can poison exactly the kind of data the renderer
+consumes.
