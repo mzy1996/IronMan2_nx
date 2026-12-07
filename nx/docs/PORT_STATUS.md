@@ -1931,3 +1931,37 @@ at `sp+256`.
 
 Next: feed `0x681c0` (the Irrlicht matrix "eConstructor" transform - probably `EM4CONST_INVERSE`) a
 known matrix and check what it returns; a singular/garbage input there would explain everything.
+
+### Round 80 - proof that the interpreter is right, and where the matrix really goes wrong
+
+Two pieces close this out.
+
+**1. The block is executed correctly.**  A faithful ISA simulation of `0x28d678-0x28d6d8` (LEN=3,
+STRIDE=1, all three operands advancing, `vldmia lr!` twice with writeback then `vldmia lr` without) fed
+with the two matrices actually captured from the game reproduces the matrix that reaches
+`GL_PROJECTION` **exactly** (sum of absolute differences 1.7e-4, pure float rounding):
+
+| | fila 0 | fila 1 | fila 2 | fila 3 |
+|---|---|---|---|---|
+| simulacion ISA | -2.73e-10, -1, 0, 4.37e-08 | -0.00625, 0.00625, 0, 0 | 0, 319.996, 0, 0 | 1, 0.00625, 0, 0 |
+| cargado en GL | -2.73e-10, -1, 0, 4.37e-08 | -0.00625, 0.00625, 0, 0 | 0, 319.996, 0, 0 | 1, 0.00625, 0, 0 |
+
+So `sv_matmul_probe` of round 78 was measuring the wrong thing and round 79's retraction was right: the
+interpreter executes this VFP short-vector block correctly.
+
+**2. Why the product is not `M1*M2`.**  The block advances `lr` with two `vldmia lr!` (M2[0..3] then
+M2[4..7] then M2[8..11]) and then does a third `vldmia lr` **without** writeback, which therefore reads
+**M2[12..15]** - so the third and fourth output rows mix in M2's translation column (that is where the
+`319.996` comes from).  With `M1*M2` proper the first row would be `(-2.73e-10, -0.00416667, 0, 0)` and
+the last `(1, 1, 0, 1)`; the block produces `(-2.73e-10, -1, 0, 4.37e-08)` and `(1, 0.00625, 0, 0)`.
+
+**3. The input is the output.**  `0x28d658` calls `CMatrix4::CMatrix4(const CMatrix4&, eConstructor)`
+with `r1 = 0xA0CACDCC` (the 2D matrix itself) and `r2 = 1`, which is `EM4CONST_COPY` - a plain copy.  So
+the code computes `m = m * M2` and stores it back into the same object every frame: an accumulating
+composition.  `M1` before the multiply is the ortho built at `0x28d480..0x28d504`
+(`m0 = 2/width`, `m5 = 2/height`, `m10 = -0`, `m11 = -1`, `m12 = -1`, `m13 = 1`, `m15 = 1`), and after
+the multiply `m15` becomes 0.
+
+That leaves one question, and it is about matrix *conventions* rather than about the CPU: whether
+Irrlicht stores these `matrix4` in row-major order and expects the GL driver to transpose before
+`glLoadMatrixf`.  If it does, the fix belongs in how matrices are handed to GL, not in the interpreter.

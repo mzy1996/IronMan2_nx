@@ -1,3 +1,2 @@
-# fila 2 de la matriz resultado: 0xA0CACDCC + 32
-store 0xA0CACDEC 60
-store 0xA0CACDF0 60
+# llamada a CMatrix4(const CMatrix4&, eConstructor): r1 = origen, r2 = modo
+0x9828D658 3 0 -1 0 0
