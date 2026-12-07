@@ -2011,6 +2011,9 @@ static void bg_runloop(double secs) {
     double end = mono() + secs;
     do {
         double w = ns_run_timers(), left = end - mono();
+#if NX_PORT
+        { static int d; if (d < 10) { d++; l_info("bgrl it mono=%.3f end=%.3f w=%.4f", mono(), end, w); } }
+#endif
         if (w > left)
             w = left;
         if (w > 0.0005)
@@ -2338,6 +2341,7 @@ static int cf_runLoopRunInMode(id mode, uint32_t lo, uint32_t hi, int ret_after)
 #endif
     if (!is_main_thread()) { // hilo de juego de Gameloft: MoviePlayer playMovie espera su NSTimer ac?
         bg_runloop(secs);    // acotado a 50 ms arriba: este HLE no tiene fuentes que despierten el bucle
+        { static int d; if (d < 12) { d++; l_info("cf bg_runloop fin"); } }
         return 3;
     }
     double end = mono() + secs;

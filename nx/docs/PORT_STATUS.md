@@ -1133,3 +1133,32 @@ SD card layout expected by the `.nro`:
 
 This build is compile-verified only (no hardware run yet). The logic blocker of round 51 (the game
 waiting after `SoundManager`) is unaffected and still the next debugging target on the host harness.
+
+## Round 53 - VCMP flags, and the run-loop wait traced to a float comparison
+
+Chasing the "game waits after SoundManager" (round 51) gave two findings:
+
+1. **`bg_runloop()` never returned** (`cf bg_runloop fin` never logged). The loop is
+   `do { ... } while (mono() < end)` and `mono()` is computed with `vdiv.f64` + `vcvt`, so the exit
+   condition is a VFP compare. The interpreter's VCMP/VCMPE only set **N and Z**:
+
+       int n = 0, z = 0; if (!(x != x || a != a)) { if (a < x) n = 1; else if (a == x) z = 1; }
+       fpscr_set_nz(c, n, z);
+
+   leaving **C and V stale**. Conditions like `ble` (`Z==1 || N!=V`) and `bgt` (`Z==0 && N==V`) then
+   depend on whatever V a previous operation left behind, which is exactly how a `while (time < end)`
+   turns into an endless loop. Fixed with `fpscr_set_cmp()`: N = less, Z = equal, C = greater-or-equal
+   or unordered, V = unordered (both the f64 and f32 compare paths).
+
+2. With that fixed, `bg_runloop` returns and the game thread is back in its own loop
+   (`ThreadRoutine` @ `0x52b9c` -> `CFRunLoopRunInMode`, the only game-side caller apart from
+   `-[MoviePlayer playMovie]+0xb4`). It still does not reach `ApplicationImpl::Update()`; the wait
+   itself is now a *short* per-iteration wait (50 ms clamp), so the remaining question is which flag
+   keeps the loop from running Update.
+
+Known puzzle (documented, not yet explained): the differential suite is layout-sensitive - adding any
+test shifts register allocation and makes the byte/halfword test's `sum` arrive as 0 in the
+interpreter (`r[36]`, previously `r[34]`). The fills and the following reads are correct, so a single
+`out[n]` store of that block ends up in the wrong slot for some layouts. It is reproducible with the
+suite (green vs. red depending on the added code), so it is a good target for a focused bisect with
+`--save-temps` on the guest side.

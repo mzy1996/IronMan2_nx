@@ -39,6 +39,19 @@ static void fpscr_set_nz(Cpu *c, int n, int z) {
     c->fpscr = (c->fpscr & ~(FPSCR_N | FPSCR_Z)) | (n ? FPSCR_N : 0) | (z ? FPSCR_Z : 0);
 }
 
+// VFP comparisons (VCMP/VCMPE) set all four flags: N = less than, Z = equal, C = greater-or-equal or
+// unordered, V = unordered.  Only setting N/Z leaves C/V stale, and then conditions like `ble`
+// (Z==1 or N!=V) or `bgt` (Z==0 and N==V) can keep a loop running forever - that is exactly what made
+// bg_runloop() never return once a float op had left V set.
+static void fpscr_set_cmp(Cpu *c, double a, double b) {
+    int unordered = (a != a) || (b != b);
+    int less = !unordered && (a < b);
+    int eq = !unordered && (a == b);
+    int greater = !unordered && (a > b);
+    c->fpscr = (c->fpscr & ~(FPSCR_N | FPSCR_Z | FPSCR_C | FPSCR_V)) | (less ? FPSCR_N : 0) |
+               (eq ? FPSCR_Z : 0) | ((greater || unordered) ? FPSCR_C : 0) | (unordered ? FPSCR_V : 0);
+}
+
 static int32_t vfp_to_i32(double d, uint32_t mode, int is_signed, int *inexact) {
     double r;
     if (mode == 0) r = nearbyint(d);
@@ -110,9 +123,7 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
                 return;
             case 0x4: case 0x5: {
                 double x = (opc2 == 0x5) ? 0.0 : b;
-                int n = 0, z = 0;
-                if (!(x != x || a != a)) { if (a < x) n = 1; else if (a == x) z = 1; }
-                fpscr_set_nz(c, n, z);
+                fpscr_set_cmp(c, a, x);
                 return;
             }
             case 0x7: { // VMOV.f64 immediate
@@ -152,9 +163,7 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
             return;
         case 0x4: case 0x5: {
             float x = (opc2 == 0x5) ? 0.0f : b;
-            int n = 0, z = 0;
-            if (!(x != x || a != a)) { if (a < x) n = 1; else if (a == x) z = 1; }
-            fpscr_set_nz(c, n, z);
+            fpscr_set_cmp(c, (double)a, (double)x);
             return;
         }
         case 0x7: { // VMOV.f32 immediate
