@@ -1,2 +1,0 @@
-# our log2 entry: r0:r1 = double argument
-0x900027c8 3 0 -1 0 0

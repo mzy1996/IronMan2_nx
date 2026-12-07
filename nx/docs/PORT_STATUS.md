@@ -1005,3 +1005,37 @@ Next:
    actual double; the `vcvt.f32.s32`/`vcvt.f64.f32` path with s12/s15 is the prime suspect.
 2. Add those exact encodings to `guest_tests.c` (differential) until one of them diverges.
 3. Once the capacity grows past 8 the gameswf menu load should complete (textures already upload).
+
+## Round 49 - the log2 argument is garbage because `vmov s12, r0` lands in s6
+
+With the VFP register dump now in the interpreter watchpoints (`[WATCH]  d0=... d7=...`, raw bits) the
+conversion chain in gameswf could be read directly at `0x3a8608..0x3a8614`:
+
+    ee060a10  vmov  s12, r0          <- writes s6 in the interpreter (s12 must get r0)
+    eef87ac6  vcvt.f32.s32 s15, s12
+    eeb76ae7  vcvt.f64.f32 d6, s15
+    ec510b16  vmov  r0, r1, d6       <- d6 is garbage here, so _log2 gets garbage
+
+and the dump confirmed it: right after `vmov s12, r0` the value `0x0F` appears in **d3** (`s6`), while
+`s12` stays stale, so `log2(15)` is never computed. The decoder used `crn` (bits 19-16) as the single
+register; the correct number is `(Vn << 1) | N` with N = bit 7 - verified with devkitARM itself:
+
+    vmov s12, r0  ->  ee060a10   (Vn=6, N=0 -> s12)
+    vmov s3,  r1  ->  ee011a90   (Vn=1, N=1 -> s3)
+
+Applying that fix alone, however, **regresses the game**: it then stalls right after
+`SoundManager constructor..` inside an idle run loop (2 frames, last file `save.cpd`), while without
+the fix it still reaches the Flash-menu texture loads (10 frames / 18 draws). So the corrected decode
+changes a float value that the game's audio/menu path uses to decide something; the likely reason is
+that this handler is shared with the cp11 MCR/MRC forms (double transfers), which the current code
+path does not distinguish. The fix is therefore reverted until that interaction is understood.
+
+Also added: `CFRunLoopRunInMode` clamps its interval to 50 ms. A huge value (`distantFuture`, or the
+corrupted double observed at `[353] I CFRunLoopRunInMode(55340239510987030528.000)`) would spin the
+main thread's `while (mono() < end)` forever.
+
+Next:
+1. Split `nx_vfp_mcr_mrc` by coprocessor: cp10 (single transfers, `(Vn<<1)|N`) vs cp11 (double
+   transfers, `Vn` as the double register) before re-applying the single-register fix.
+2. Re-run with the split fix and check that `log2` receives 15.0 at `0x3a8614` (d6 =
+   `402E000000000000`) and that the gameswf hash mask grows past 7.

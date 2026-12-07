@@ -2321,6 +2321,9 @@ static int cf_runLoopRunInMode(id mode, uint32_t lo, uint32_t hi, int ret_after)
         double d;
     } v = {(uint64_t)hi << 32 | lo};
     double secs = v.d > 0 ? v.d : 0;
+    // Un intervalo enorme (p.ej. "distantFuture" o un double corrupto) colgaria el bucle del hilo
+    // principal (`while (mono() < end)`) o el de un hilo secundario: se acota.
+    if (secs > 0.05) secs = 0.05;
 #if NX_PORT
     { // Quien y con que espera entra al run loop (depuracion del bucle de juego).
         static int d;
