@@ -1,1 +1,6 @@
-0x980998BC 0 0 -1 0 0
+# Sprite: PaintBegin / PaintEnd / PaintModule / PaintModule2 / AllocBuffers entry
+0x9805C910 6 0 -1 0 0
+0x9805C76C 6 0 -1 0 0
+0x9805D068 6 0 -1 0 0
+0x9805CE08 6 0 -1 0 0
+0x9805CA80 6 0 -1 0 0
