@@ -318,7 +318,9 @@ void *objc_lookup_imp(id self, SEL sel) {
         extern int nx_objc_trace_on(void);
         extern void nx_debug_msg(const char *cls, const char *sel);
         static int n;
-        if (nx_objc_trace_on() && n < 400 && sel && strcmp((const char *)sel, "mainTimer_onUpdate")) {
+        if (nx_objc_trace_on() && n < 60 && sel &&
+            (!strcmp((const char *)sel, "initWithFrame:") || !strcmp((const char *)sel, "initWithCoder:") ||
+             !strcmp((const char *)sel, "swapBuffers"))) {
             n++;
             nx_debug_msg(class_getName(object_getClass(self)), (const char *)sel);
         }

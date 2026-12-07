@@ -1,0 +1,4 @@
+# frame loop rate: Update and FrameRender, 1 of 10 each
+0x98051D4C -1 9 -1 0 0
+0x98099EB0 -1 9 -1 0 0
+0x9809A36C -1 9 -1 0 0

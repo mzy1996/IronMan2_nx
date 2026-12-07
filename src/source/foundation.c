@@ -2321,6 +2321,16 @@ static int cf_runLoopRunInMode(id mode, uint32_t lo, uint32_t hi, int ret_after)
         double d;
     } v = {(uint64_t)hi << 32 | lo};
     double secs = v.d > 0 ? v.d : 0;
+#if NX_PORT
+    { // Quien y con que espera entra al run loop (depuracion del bucle de juego).
+        static int d;
+        if (d < 12) {
+            d++;
+            l_info("CFRunLoopRunInMode(%.3f) hilo=%s desde %p", secs, is_main_thread() ? "main" : "bg",
+                   __builtin_return_address(0));
+        }
+    }
+#endif
     if (!is_main_thread()) { // hilo de juego de Gameloft: MoviePlayer playMovie espera su NSTimer ac?
         bg_runloop(secs);
         return 3;

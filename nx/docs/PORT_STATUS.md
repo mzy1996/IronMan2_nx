@@ -825,3 +825,35 @@ Next (concrete):
 3. Re-check `bg_runloop`'s `rl_run` path: `for(;;) bg_runloop(1)` (a thread parked in `[NSRunLoop
    run]`) now spins at 16 ms - if the engine thread is the one parked there, the frame loop must be
    driven by a timer instead; see the `-Log` of `timers:` (only the UI timer exists today).
+## Round 43 - the frame loop is NOT stuck: it runs at the interpreter's speed
+
+The "stall" was an artifact of measuring short runs. Instrumenting `CFRunLoopRunInMode` (which the
+engine calls every iteration) shows the real loop:
+
+    [GUEST] t=A0CAD [543] I CFRunLoopRunInMode(0.000) hilo=bg desde 0x9002433c
+    [GUEST] t=A0CAD [556] I CFRunLoopRunInMode(0.000) hilo=bg desde 0x9002433c     (+16 ms)
+
+i.e. the game thread pumps the run loop every ~16 ms of *game* time and then does its frame work.
+With `ApplicationImpl::Update` / `Game::FrameUpdate` / `Game::FrameRender` all sampled at the same
+rate (10-20 hits per 25 s run) and frames counted by the HLE, a clean 25 s run now shows:
+
+    [GUEST] [20000] I vivo: 14 frames presentados, 26 draw calls
+
+So present, draw, update and render are all wired; earlier runs that showed "2 frames" were simply
+cut before the loop got going (each frame costs ~1.5 s of host time here).
+
+**The remaining limit is performance, not logic**: one frame is ~40M interpreted instructions
+(~27 MIPS on this host), i.e. 1.5-2 s per frame where the game wants 16 ms. The logo state alone
+(`GS_LogoLoad::UpdateState`: `this->[12]++` up to 400 frames, then `GameState::SetState(GSFlashMenu)`)
+needs 400 frames -> ~11 minutes of host time to reach the Flash menu.
+
+Consequences for the port:
+1. For bring-up, fast-forward the game's frame-counted states instead of waiting: patch
+   `GS_LogoLoad`'s thresholds (image `0x127ac` `cmp r3,#400`, `0x127b8` `cmp r3,#205`, and the
+   `200/400` compares in `RenderState`) to small values under a debug flag, exactly like `patch.c`
+   already does for other Vita-port workarounds.
+2. Then measure the real bottleneck per frame (profile `FrameUpdate` vs `FrameRender`: the 26 draw
+   calls / 14 frames suggest the 2D/3D pipeline is alive; `SceneMgr::Render` is the heavy part).
+3. Performance work is now the main technical track: hot-path native replacements or an AOT/JIT
+   layer for the guest (the design allows swapping individual guest modules for native AArch64 ones
+   at the syscall boundary).
