@@ -1539,3 +1539,29 @@ point), it is a value that reaches the game's scene code as NaN. The next diagno
 that array is filled - the buffer lives at guest `0xA07416C0` on the heap, so a store-watchpoint on it
 (`store 0xA07416C0 n`) will name the writer, and the value it writes will show which of its inputs is
 already NaN.
+
+### Round 66 - the scene vertex buffer is allocated, zeroed and then never filled
+
+Store-watchpoints on the scene vertex buffer (`0xA07416C0`, the one whose draw reads `0 0 | 0 -nan |
+0 0 | 480 0`) show only three kinds of writers:
+
+* `pc=0x900CC7BC..` - `memset` (allocation clearing),
+* `pc=0x900C12xx` - another `memset`, and
+* `pc=0x9805CAA4..0x9805CAC0` - **`Sprite::AllocBuffers()`**, which is the game zeroing its own
+  buffers right after `operator new`:
+
+    5ca80: push {r7, lr}                 ; Sprite::AllocBuffers
+    5ca8c: bl   __Znam (operator new[])
+    5caa4: mov  lr, #0
+    5caa4: str  lr, [r3]                 ; and 12 more zero words ...
+
+No store ever writes a real vertex into it. So the geometry the renderer receives is the *zeroed*
+buffer: the sprite/3D fill step either never runs or writes somewhere else. (The `-nan` seen in the
+draw read (`al-draw n=6 raw: 0 0 | 0 -nan ...`) is in the stride padding after the first vertex, i.e.
+in memory that was never written by these paths - it is whatever the heap contained, which is exactly
+what a "fill never happened" looks like.)
+
+That is where the port stands: interpreter, HLE, GLES1 layer, asset pipeline, matrix path and the blit
+quad are all verified working; what is missing is the game's *scene* fill, which is the first thing to
+chase next (watch the `Sprite` object that owns the buffer and whether its `Update`/draw path runs at
+all).
