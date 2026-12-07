@@ -4,9 +4,6 @@
 void glActiveTexture(GLenum texture) {
     (void)texture;
 }
-void glAlphaFunc(GLenum func, GLfloat ref) {
-    (void)func; (void)ref;
-}
 void glAlphaFuncx(GLenum func, GLfixed ref) {
     (void)func; (void)ref;
 }
@@ -22,26 +19,14 @@ void glBeginQuery(GLenum target, GLuint id) {
 void glBindAttribLocation(GLuint program, GLuint index, const GLchar *name) {
     (void)program; (void)index; (void)name;
 }
-void glBindBuffer(GLenum target, GLuint buffer) {
-    (void)target; (void)buffer;
-}
 void glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
     (void)target; (void)index; (void)buffer;
 }
 void glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
     (void)target; (void)index; (void)buffer; (void)offset; (void)size;
 }
-void glBindFramebuffer(GLenum target, GLuint framebuffer) {
-    (void)target; (void)framebuffer;
-}
-void glBindRenderbuffer(GLenum target, GLuint renderbuffer) {
-    (void)target; (void)renderbuffer;
-}
 void glBindSampler(GLuint unit, GLuint smp) {
     (void)unit; (void)smp;
-}
-void glBindTexture(GLenum target, GLuint texture) {
-    (void)target; (void)texture;
 }
 void glBindVertexArray(GLuint array) {
     (void)array;
@@ -52,9 +37,6 @@ void glBlendEquation(GLenum mode) {
 void glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) {
     (void)modeRGB; (void)modeAlpha;
 }
-void glBlendFunc(GLenum sfactor, GLenum dfactor) {
-    (void)sfactor; (void)dfactor;
-}
 void glBlendFuncSeparate(GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha) {
     (void)srcRGB; (void)dstRGB; (void)srcAlpha; (void)dstAlpha;
 }
@@ -63,12 +45,6 @@ void glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint
 }
 void glBlitNamedFramebuffer(GLuint readFramebuffer, GLuint drawFramebuffer, GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) {
     (void)readFramebuffer; (void)drawFramebuffer; (void)srcX0; (void)srcY0; (void)srcX1; (void)srcY1; (void)dstX0; (void)dstY0; (void)dstX1; (void)dstY1; (void)mask; (void)filter;
-}
-void glBufferData(GLenum target, GLsizei size, const GLvoid *data, GLenum usage) {
-    (void)target; (void)size; (void)data; (void)usage;
-}
-void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data) {
-    (void)target; (void)offset; (void)size; (void)data;
 }
 void glCallList(GLuint list) {
     (void)list;
@@ -83,12 +59,6 @@ GLenum glCheckFramebufferStatus(GLenum target) {
 GLenum glCheckNamedFramebufferStatus(GLuint target, GLenum dummy) {
     (void)target; (void)dummy;
     return 0;
-}
-void glClear(GLbitfield mask) {
-    (void)mask;
-}
-void glClearColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
-    (void)red; (void)green; (void)blue; (void)alpha;
 }
 void glClearColorx(GLclampx red, GLclampx green, GLclampx blue, GLclampx alpha) {
     (void)red; (void)green; (void)blue; (void)alpha;
@@ -135,14 +105,8 @@ void glColor3us(GLushort red, GLushort green, GLushort blue) {
 void glColor3usv(const GLushort *c) {
     (void)c;
 }
-void glColor4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
-    (void)red; (void)green; (void)blue; (void)alpha;
-}
 void glColor4fv(const GLfloat *v) {
     (void)v;
-}
-void glColor4ub(GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha) {
-    (void)red; (void)green; (void)blue; (void)alpha;
 }
 void glColor4ubv(const GLubyte *v) {
     (void)v;
@@ -153,17 +117,11 @@ void glColor4us(GLushort red, GLushort green, GLushort blue, GLushort alpha) {
 void glColor4usv(const GLushort *c) {
     (void)c;
 }
-void glColor4x(GLfixed red, GLfixed green, GLfixed blue, GLfixed alpha) {
-    (void)red; (void)green; (void)blue; (void)alpha;
-}
 void glColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha) {
     (void)red; (void)green; (void)blue; (void)alpha;
 }
 void glColorMaterial(GLenum face, GLenum mode) {
     (void)face; (void)mode;
-}
-void glColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
-    (void)size; (void)type; (void)stride; (void)pointer;
 }
 void glColorTable(GLenum target, GLenum internalformat, GLsizei width, GLenum format, GLenum type, const GLvoid *data) {
     (void)target; (void)internalformat; (void)width; (void)format; (void)type; (void)data;
@@ -291,12 +249,6 @@ void glCreateTextures(GLenum target, GLsizei n, GLuint *textures) {
 void glCullFace(GLenum mode) {
     (void)mode;
 }
-void glDeleteBuffers(GLsizei n, const GLuint *gl_buffers) {
-    (void)n; (void)gl_buffers;
-}
-void glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {
-    (void)n; (void)framebuffers;
-}
 void glDeleteLists(GLuint list, GLsizei range) {
     (void)list; (void)range;
 }
@@ -306,26 +258,14 @@ void glDeleteProgram(GLuint prog) {
 void glDeleteQueries(GLsizei n, const GLuint *ids) {
     (void)n; (void)ids;
 }
-void glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers) {
-    (void)n; (void)renderbuffers;
-}
 void glDeleteSamplers(GLsizei n, const GLuint *smp) {
     (void)n; (void)smp;
 }
 void glDeleteShader(GLuint shad) {
     (void)shad;
 }
-void glDeleteTextures(GLsizei n, const GLuint *textures) {
-    (void)n; (void)textures;
-}
 void glDeleteVertexArrays(GLsizei n, const GLuint *gl_arrays) {
     (void)n; (void)gl_arrays;
-}
-void glDepthFunc(GLenum func) {
-    (void)func;
-}
-void glDepthMask(GLboolean flag) {
-    (void)flag;
 }
 void glDepthRange(GLdouble nearVal, GLdouble farVal) {
     (void)nearVal; (void)farVal;
@@ -336,23 +276,11 @@ void glDepthRangef(GLfloat nearVal, GLfloat farVal) {
 void glDepthRangex(GLfixed nearVal, GLfixed farVal) {
     (void)nearVal; (void)farVal;
 }
-void glDisable(GLenum cap) {
-    (void)cap;
-}
-void glDisableClientState(GLenum array) {
-    (void)array;
-}
 void glDisableVertexAttribArray(GLuint index) {
     (void)index;
 }
-void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
-    (void)mode; (void)first; (void)count;
-}
 void glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei primcount) {
     (void)mode; (void)first; (void)count; (void)primcount;
-}
-void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
-    (void)mode; (void)count; (void)type; (void)indices;
 }
 void glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const GLvoid *gl_indices, GLint baseVertex) {
     (void)mode; (void)count; (void)type; (void)gl_indices; (void)baseVertex;
@@ -365,12 +293,6 @@ void glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, G
 }
 void glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, void *indices, GLint basevertex) {
     (void)mode; (void)start; (void)end; (void)count; (void)type; (void)indices; (void)basevertex;
-}
-void glEnable(GLenum cap) {
-    (void)cap;
-}
-void glEnableClientState(GLenum array) {
-    (void)array;
 }
 void glEnableVertexAttribArray(GLuint index) {
     (void)index;
@@ -407,14 +329,8 @@ void glFogx(GLenum pname, GLfixed param) {
 void glFogxv(GLenum pname, const GLfixed *params) {
     (void)pname; (void)params;
 }
-void glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer) {
-    (void)target; (void)attachment; (void)renderbuffertarget; (void)renderbuffer;
-}
 void glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level) {
     (void)target; (void)attachment; (void)texture; (void)level;
-}
-void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level) {
-    (void)target; (void)attachment; (void)textarget; (void)texture; (void)level;
 }
 void glFrontFace(GLenum mode) {
     (void)mode;
@@ -422,19 +338,8 @@ void glFrontFace(GLenum mode) {
 void glFrustum(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble nearVal, GLdouble farVal) {
     (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
 }
-void glFrustumf(GLfloat left, GLfloat right, GLfloat bottom, GLfloat top, GLfloat nearVal, GLfloat farVal) {
-    (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
-}
 void glFrustumx(GLfixed left, GLfixed right, GLfixed bottom, GLfixed top, GLfixed nearVal, GLfixed farVal) {
     (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
-}
-void glGenBuffers(GLsizei n, GLuint *out) {
-    static GLuint next = 1;
-    for (GLsizei i = 0; i < n; i++) out[i] = next++;
-}
-void glGenFramebuffers(GLsizei n, GLuint *out) {
-    static GLuint next = 1;
-    for (GLsizei i = 0; i < n; i++) out[i] = next++;
 }
 GLuint glGenLists(GLsizei range) {
     (void)range;
@@ -443,16 +348,8 @@ GLuint glGenLists(GLsizei range) {
 void glGenQueries(GLsizei n, GLuint *ids) {
     (void)n; (void)ids;
 }
-void glGenRenderbuffers(GLsizei n, GLuint *out) {
-    static GLuint next = 1;
-    for (GLsizei i = 0; i < n; i++) out[i] = next++;
-}
 void glGenSamplers(GLsizei n, GLuint *smps) {
     (void)n; (void)smps;
-}
-void glGenTextures(GLsizei n, GLuint *out) {
-    static GLuint next = 1;
-    for (GLsizei i = 0; i < n; i++) out[i] = next++;
 }
 void glGenVertexArrays(GLsizei n, GLuint *res) {
     (void)n; (void)res;
@@ -603,12 +500,7 @@ void glLinkProgram(GLuint progr) {
 void glListBase(GLuint base) {
     (void)base;
 }
-void glLoadIdentity(void) {
-}
 void glLoadMatrixd(const GLdouble *m) {
-    (void)m;
-}
-void glLoadMatrixf(const GLfloat *m) {
     (void)m;
 }
 void glLoadMatrixx(const GLfixed *m) {
@@ -647,9 +539,6 @@ void glMatrixLoadd(GLenum mode, const GLdouble *matrix) {
 void glMatrixLoadf(GLenum mode, const GLfloat *matrix) {
     (void)mode; (void)matrix;
 }
-void glMatrixMode(GLenum mode) {
-    (void)mode;
-}
 void glMatrixMultd(GLenum mode, const GLdouble *matrix) {
     (void)mode; (void)matrix;
 }
@@ -684,9 +573,6 @@ void glMatrixTranslatef(GLenum matrixMode, GLfloat x, GLfloat y, GLfloat z) {
     (void)matrixMode; (void)x; (void)y; (void)z;
 }
 void glMultMatrixd(const GLdouble *m) {
-    (void)m;
-}
-void glMultMatrixf(const GLfloat *m) {
     (void)m;
 }
 void glMultMatrixx(const GLfixed *m) {
@@ -752,12 +638,6 @@ void glNormalPointer(GLenum type, GLsizei stride, const void *pointer) {
 void glOrtho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble nearVal, GLdouble farVal) {
     (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
 }
-void glOrthof(GLfloat left, GLfloat right, GLfloat bottom, GLfloat top, GLfloat nearVal, GLfloat farVal) {
-    (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
-}
-void glOrthox(GLfixed left, GLfixed right, GLfixed bottom, GLfixed top, GLfixed nearVal, GLfixed farVal) {
-    (void)left; (void)right; (void)bottom; (void)top; (void)nearVal; (void)farVal;
-}
 void glPixelStorei(GLenum pname, GLint param) {
     (void)pname; (void)param;
 }
@@ -779,8 +659,6 @@ void glPolygonOffsetx(GLfixed factor, GLfixed units) {
 void glPopAttrib(void) {
 }
 void glPopGroupMarker(void) {
-}
-void glPopMatrix(void) {
 }
 void glProgramBinary(GLuint program, GLenum binaryFormat, const void *binary, GLsizei length) {
     (void)program; (void)binaryFormat; (void)binary; (void)length;
@@ -848,8 +726,6 @@ void glPushAttrib(GLbitfield mask) {
 void glPushGroupMarker(GLsizei length, const GLchar *marker) {
     (void)length; (void)marker;
 }
-void glPushMatrix(void) {
-}
 void glReadBuffer(GLenum mode) {
     (void)mode;
 }
@@ -864,13 +740,7 @@ void glRecti(GLint x1, GLint y1, GLint x2, GLint y2) {
 }
 void glReleaseShaderCompiler(void) {
 }
-void glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) {
-    (void)target; (void)internalformat; (void)width; (void)height;
-}
 void glRotated(GLdouble angle, GLdouble x, GLdouble y, GLdouble z) {
-    (void)angle; (void)x; (void)y; (void)z;
-}
-void glRotatef(GLfloat angle, GLfloat x, GLfloat y, GLfloat z) {
     (void)angle; (void)x; (void)y; (void)z;
 }
 void glRotatex(GLfixed angle, GLfixed x, GLfixed y, GLfixed z) {
@@ -885,14 +755,8 @@ void glSamplerParameteri(GLuint target, GLenum pname, GLint param) {
 void glScaled(GLdouble x, GLdouble y, GLdouble z) {
     (void)x; (void)y; (void)z;
 }
-void glScalef(GLfloat x, GLfloat y, GLfloat z) {
-    (void)x; (void)y; (void)z;
-}
 void glScalex(GLfixed x, GLfixed y, GLfixed z) {
     (void)x; (void)y; (void)z;
-}
-void glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {
-    (void)x; (void)y; (void)width; (void)height;
 }
 void glShadeModel(GLenum mode) {
     (void)mode;
@@ -933,16 +797,7 @@ void glTexCoord2i(GLint s, GLint t) {
 void glTexCoord2s(GLshort s, GLshort t) {
     (void)s; (void)t;
 }
-void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
-    (void)size; (void)type; (void)stride; (void)pointer;
-}
-void glTexEnvf(GLenum target, GLenum pname, GLfloat param) {
-    (void)target; (void)pname; (void)param;
-}
 void glTexEnvfv(GLenum target, GLenum pname, GLfloat *param) {
-    (void)target; (void)pname; (void)param;
-}
-void glTexEnvi(GLenum target, GLenum pname, GLint param) {
     (void)target; (void)pname; (void)param;
 }
 void glTexEnvx(GLenum target, GLenum pname, GLfixed param) {
@@ -953,10 +808,6 @@ void glTexEnvxv(GLenum target, GLenum pname, GLfixed *param) {
 }
 void glTexImage1D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border, GLenum format, GLenum type, const GLvoid *data) {
     (void)target; (void)level; (void)internalFormat; (void)width; (void)border; (void)format; (void)type; (void)data;
-}
-void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *data) {
-    (void)target; (void)internalFormat; (void)border;
-    if (level == 0) texdump_write(format, type, width, height, data, "tex");
 }
 void glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
     (void)target; (void)pname; (void)param;
@@ -972,9 +823,6 @@ void glTexParameterx(GLenum target, GLenum pname, GLfixed param) {
 }
 void glTexSubImage1D(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLenum type, const GLvoid *pixels) {
     (void)target; (void)level; (void)xoffset; (void)width; (void)format; (void)type; (void)pixels;
-}
-void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels) {
-    (void)target; (void)level; (void)xoffset; (void)yoffset; (void)width; (void)height; (void)format; (void)type; (void)pixels;
 }
 void glTextureImage1D(GLuint texture, GLint level, GLint internalFormat, GLsizei width, GLint border, GLenum format, GLenum type, const GLvoid *data) {
     (void)texture; (void)level; (void)internalFormat; (void)width; (void)border; (void)format; (void)type; (void)data;
@@ -1001,9 +849,6 @@ void glTextureSubImage2D(GLuint texture, GLint level, GLint xoffset, GLint yoffs
     (void)texture; (void)level; (void)xoffset; (void)yoffset; (void)width; (void)height; (void)format; (void)type; (void)pixels;
 }
 void glTranslated(GLdouble x, GLdouble y, GLdouble z) {
-    (void)x; (void)y; (void)z;
-}
-void glTranslatef(GLfloat x, GLfloat y, GLfloat z) {
     (void)x; (void)y; (void)z;
 }
 void glTranslatex(GLfixed x, GLfixed y, GLfixed z) {
@@ -1139,12 +984,6 @@ void glVertexAttribDivisor(GLuint index, GLuint divisor) {
 }
 void glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer) {
     (void)index; (void)size; (void)type; (void)normalized; (void)stride; (void)pointer;
-}
-void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
-    (void)size; (void)type; (void)stride; (void)pointer;
-}
-void glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
-    (void)x; (void)y; (void)width; (void)height;
 }
 void gluBuild2DMipmaps(GLenum target, GLint internalFormat, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data) {
     (void)target; (void)internalFormat; (void)width; (void)height; (void)format; (void)type; (void)data;

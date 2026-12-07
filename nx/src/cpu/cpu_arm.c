@@ -780,10 +780,11 @@ int nx_cpu_run(Cpu *c, uint32_t fn, const uint32_t *args, int nargs) {
             // 1 sample per M instructions: enough for an offline histogram per thread (tpidruro).
             nx_logf("[PC] t=%08X pc=%08X lr=%08X", c->tpidruro, c->last_pc, c->r[14]);
             { // throughput: instructions per second on this thread (NX_PERF=1)
-                extern uint64_t nx_plat_time_us(void);
+                // Weak: the standalone interpreter tests link this file without the platform layer.
+                extern uint64_t nx_plat_time_us(void) __attribute__((weak));
                 static uint64_t t0;
                 static uint32_t n0;
-                if (getenv("NX_PERF")) {
+                if (nx_plat_time_us && getenv("NX_PERF")) {
                     uint64_t now = nx_plat_time_us();
                     if (!t0) t0 = now, n0 = c->insn_count;
                     else if (now - t0 >= 5000000) {

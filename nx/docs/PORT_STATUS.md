@@ -1238,3 +1238,41 @@ Switch build already has mesa.
 Also in this round: the OpenAL stub now simulates playback time (`AL_SOURCE_STATE` returns
 `AL_STOPPED` when the buffer's duration has elapsed, `AL_BUFFERS_PROCESSED` advances with it) so game
 code that waits for a sound to finish cannot wait forever.
+
+## Round 57 - a software GLES1 rasterizer for the host harness (and what it revealed)
+
+The host test had no way to show a frame (the "null" backend only recorded calls), so a software
+rasterizer was added in `nx/src/host/nx_gl_soft.c` (`NX_GLSOFT=1`, dumps `gldump/frame_NNN.ppm` on every
+present):
+
+* matrices (`glMatrixMode/LoadIdentity/LoadMatrixf/MultMatrixf/Push/Pop/Orthof/Frustumf/Scalef/
+  Translatef/Rotatef`), viewport, scissor, clear, colour state, blend, depth, alpha test, texenv;
+* client arrays **and vertex buffers** (the game draws through VBOs, so `gl*Pointer` arguments are
+  offsets into the buffer bound at that moment - `resolve_ptr()` handles both cases);
+* textures (`glTexImage2D`/`glTexSubImage2D` with RGBA/RGB/4444/5551/565/BGRA conversion);
+* framebuffer objects with a colour texture attachment, i.e. render-to-texture (`glBindFramebuffer`,
+  `glFramebufferTexture2D`), which is what the game uses: it renders into FBO 1 / texture 1 and then
+  blits that texture to the window with a `GL_TRIANGLE_STRIP` quad;
+* `glDrawArrays`/`glDrawElements` for TRIANGLES/STRIP/FAN with barycentric fill, texture modulate and
+  alpha blending, plus a guard that drops triangles with absurd coordinates (corrupt projection).
+
+`nx/tools/strip_null_stubs.py` removes the stubs that the rasterizer replaces from the generated
+`nx_gl_null.c`.
+
+**What it revealed** (a genuinely useful negative result): the frame is black, and the instrumentation
+proves why:
+
+    [GLSOFT] present tris=2  wfbo=0 wmain=443904 bound_tex=1 (320x480)
+    [GLSOFT] present tris=8  wfbo=0 wmain=887808 ...
+
+* the blit quad writes the whole screen (`wmain` grows by 816x544 every frame) but samples texture 1,
+  which is **empty**: `wfbo=0` means not a single pixel was ever written while the framebuffer object
+  was bound;
+* the game issues only ~1.6 draw calls per frame, and `glDrawArrays` shows `verts=0` for some of them
+  (vertex array not enabled).
+
+So the blank screen is not a rasterizer bug: **the game is not submitting the logo/menu geometry**. The
+GL_OES_draw_texture extension is advertised by the HLE but the game image has no `glDrawTex*` import, so
+the 2D path must be going through the vertex-array pipeline - and that pipeline is receiving almost
+nothing. That is the next thing to chase (it explains the "22 frames with no content" observation of
+round 56 from the rendering side instead of the frame-count side).
