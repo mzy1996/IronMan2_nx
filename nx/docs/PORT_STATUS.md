@@ -1162,3 +1162,29 @@ interpreter (`r[36]`, previously `r[34]`). The fills and the following reads are
 `out[n]` store of that block ends up in the wrong slot for some layouts. It is reproducible with the
 suite (green vs. red depending on the added code), so it is a good target for a focused bisect with
 `--save-temps` on the guest side.
+
+## Round 54 - VCMP operands are Vd/Vm (not Vn): the run loop exits and the menu loads again
+
+Two VFP-compare bugs, both needed:
+
+1. **VCMP compares `Vd` with `Vm`, not `Vn` with `Vm`.** `vcmpe.f64 d10, d6` = `0xEEB4ABC6` has Vd = 10
+   (bits 15-12 + bit 22) and Vm = 6 (bits 3-0 + bit 5); bits 19-16 are part of the opcode, not an
+   operand. The interpreter read `Vn`, i.e. `d26` (garbage), so every float comparison compared the
+   wrong value. That is why `bg_runloop`'s `while (mono() < end)` never exited even after the flags
+   were fixed in round 53 (the watch at the exit branch showed d10 = end = 0.4301, d6 = mono = 0.4302
+   but CPSR N=0/C=1, i.e. "greater", because it had compared d26 against d6).
+2. VCMP now sets all of N/Z/C/V (`fpscr_set_cmp`, round 53) instead of leaving C/V stale.
+
+With both, plus the `vmov` single-register fix (round 50), the game goes past the audio setup with
+*correct* float semantics and reaches the Flash menu again:
+
+    [854..1112] I glTexImage2D 256x256 / 256x128 / 1024x1024 / 1024x512 / 512x256 ...
+    vivo: 10 frames presentados, 18 draw calls
+
+and `log2` now receives the right argument (watchpoint at `0x3a8614`: d6 = `402E000000000000` = 15.0).
+It still ends up in gameswf's hash probe loop, so the *capacity* computation is the next thing to
+look at: at `0x3a8634` the shift count comes out as 1 (capacity 2 -> clamped to 8) instead of 4.
+
+Next: watch `0x3a861c` (the value `_log2` returns) and `0x3a8630` (the int the capacity uses) on the
+same run; the argument is already right, so the remaining suspect is the `vcvt.s32.f32` / `1 << n`
+part of that basic block or the import resolving to libm's `log2` instead of the shim override.

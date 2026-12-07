@@ -128,12 +128,14 @@ void nx_watch_hit(Cpu *c, uint32_t pc) {
                 pc, c->r[0], c->r[1], c->r[2], c->r[3], c->r[4], c->r[5], c->r[13], c->r[14], c->cpsr);
         nx_logf("[WATCH]   r6=0x%08X r7=0x%08X r8=0x%08X r9=0x%08X r10=0x%08X r11=0x%08X r12=0x%08X",
                 c->r[6], c->r[7], c->r[8], c->r[9], c->r[10], c->r[11], c->r[12]);
-        { // VFP doubles d0..d7 (raw bits) - the softfp ABI passes/returns doubles in these
+        { // VFP doubles d0..d15 (raw bits) - arguments, results and locals like `end`
             char b[200];
-            int k = 0;
-            for (int j = 0; j < 8; j++)
-                k += snprintf(b + k, sizeof(b) - k, " d%d=%08X%08X", j, c->s[2 * j + 1], c->s[2 * j]);
-            nx_logf("[WATCH]  %s", b);
+            for (int half = 0; half < 2; half++) {
+                int k = 0;
+                for (int j = half * 8; j < half * 8 + 8; j++)
+                    k += snprintf(b + k, sizeof(b) - k, " d%d=%08X%08X", j, c->s[2 * j + 1], c->s[2 * j]);
+                nx_logf("[WATCH]  %s", b);
+            }
         }
         if (w->reg >= 0 && w->reg < 16 && w->words > 0) {
             uint32_t a = c->r[w->reg] + (uint32_t)w->off;

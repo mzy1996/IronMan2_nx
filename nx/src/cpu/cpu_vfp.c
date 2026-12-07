@@ -122,8 +122,9 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
                 dput(c, vd, sqrt(b));
                 return;
             case 0x4: case 0x5: {
+                // VCMP/VCMPE: los operandos son Vd (primer registro) y Vm, no Vn.
                 double x = (opc2 == 0x5) ? 0.0 : b;
-                fpscr_set_cmp(c, a, x);
+                fpscr_set_cmp(c, dget(c, vd), x);
                 return;
             }
             case 0x7: { // VMOV.f64 immediate
@@ -162,8 +163,9 @@ static void vfp_op_scalar(Cpu *c, uint32_t insn, uint32_t opc1, uint32_t opc2, u
             sput(c, vd, sqrtf(b));
             return;
         case 0x4: case 0x5: {
+            // VCMP/VCMPE (single): operandos Vd y Vm.
             float x = (opc2 == 0x5) ? 0.0f : b;
-            fpscr_set_cmp(c, (double)a, (double)x);
+            fpscr_set_cmp(c, (double)sget(c, vd), (double)x);
             return;
         }
         case 0x7: { // VMOV.f32 immediate
