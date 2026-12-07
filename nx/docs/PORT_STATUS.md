@@ -1425,3 +1425,34 @@ The remaining candidate for that specific symptom is the **short-vector blocks**
 exercised when FPSCR.LEN != 0, and the suite cannot cover them differentially); a full CMatrix4-shaped
 short-vector sequence (set LEN, `vmla` chain over s-registers, clear LEN) is the next thing to build,
 and it is the last unexplored area between the interpreter and a real frame.
+
+### Round 62 - short-vector chain verified; the zero matrices remain unexplained
+
+The last unexplored area between the interpreter and a real frame was the short-vector *chain* that
+Irrlicht's `CMatrix4` uses, so a probe was written with its shape:
+
+    vmsr fpscr, #(LEN=3)      @ 4 elements, STRIDE 1
+    vmul.f32 s8,  s0, s4      @ 4 lanes
+    vmla.f32 s8,  s0, s4      @ 4 lanes, accumulate
+    vadd.f32 s16, s8, s8      @ 4 lanes
+    vmsr fpscr, #0
+    (sum the four lanes)
+
+For a={1,2,3,4}, b={2,3,4,5} it must give {8,24,48,80} and 160; the interpreter returns exactly that.
+So `vmul`/`vmla`/`vadd` in short-vector mode are correct in a chain, not just one at a time.
+
+Combined with round 61 (no scalar-indexed VFP form exists in the game; every opcode it uses is
+implemented and tested) and rounds 58-60, the decode side is quite well covered, yet the game still
+hands GL zero/`-0.0` matrices. That means one of these is true and has not been checked yet:
+
+1. the matrices are never *computed* in the path we think (e.g. Irrlicht's driver keeps them and the
+   pointer passed to `glLoadMatrixf` is a stale/uninitialised member), or
+2. a value read from data memory is zero because an earlier asset/parse step produced an empty table
+   (the matrix could come from a parsed file rather than from maths), or
+3. the instruction that breaks is outside the VFP/load-store families already covered - notably
+   `VFP` `VFNMS/VFNMA` (`opc1 == 5`), which the whole-text census lists as `vnmls` only, so this needs
+   the exact encoding check before dismissing.
+
+Next: dump, at the first `glLoadMatrixf` of a frame, the **guest pointer** and the 16 floats (not just
+four of them), plus the guest call stack - that tells whether we are reading the wrong structure or
+whether the structure really holds zeros.
