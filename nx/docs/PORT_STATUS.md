@@ -955,3 +955,29 @@ Next:
 2. Check `vd_d/vn_d/vm_d` decoding for those encodings (bit 22 / bit 7 / bit 5 split) and whether
    `dput` aliasing when vd == vn or vd == vm writes before the operands are read.
 3. Once fixed, `log2` works, gameswf's hash grows, and the Flash menu load should complete.
+
+## Round 47 - ARMv6 decode bugs: MCRR/MRRC and the LDRD/STRD immediate
+
+Two decoder fixes/experiments while chasing the `log2()` problem of round 46 (gameswf's hash uses
+`log2` through `__aeabi_ddiv`, so a wrong VFP/core transfer corrupts every hash capacity):
+
+1. **MCRR/MRRC (VMOV between two core registers and a doubleword) used the wrong VFP register.**
+   The handler read the register number from bits 15-12, which in this encoding are `Rt` - the D
+   register is encoded in bits 3-0 plus bit 5 (`vm = (insn & 0xF) | ((insn >> 5) & 1) << 4`). So
+   `vmov r0, r1, d6` was reading d16. Fixed in `cpu_vfp.c`.
+
+2. **LDRD/STRD immediate scaling** was investigated and left as it was: objdump decodes
+   `strd r2, [sp, #48]` from `<imm4H:imm4L> = 0x30`, i.e. this toolchain's assembler emits the offset
+   divided by 4 already; multiplying by 4 in the interpreter broke the differential suite (r[5]/r[6]
+   and the double tests failed) and was reverted.
+
+Method note: the guest-side "print the bits of a computed double" self test turned out to be
+unreliable with this toolchain (union read-back and varargs doubles both change with register
+allocation), so the reliable oracle is the differential suite plus watchpoints on the game itself.
+That also explains why round 46's "15/3 = 3.0" observation could not be reproduced reliably - it was
+the harness, not libm.
+
+State: shim builds clean, host harness builds, `run_cpu_test.sh` says RESULTADO: OK (including the
+double-division coverage added in round 46). The menu-load blocker is still open; the next step is to
+watch `_log2`'s *returned* double inside the game (watchpoint on `0x983a861c` with r0/r1) in a run
+that reaches the gameswf hash, and compare against the expected 3.9069 for a 15/16-entry table.

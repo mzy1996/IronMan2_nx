@@ -256,16 +256,17 @@ int nx_vfp_ldst(Cpu *c, uint32_t insn) {
     int vd = (int)(sz ? ((d << 4) | vdf) : ((vdf << 1) | d));
     int step = sz ? 8 : 4;
 
-    if ((insn & 0x0FE00000) == 0x0C400000) { // MCRR / MRRC
+    if ((insn & 0x0FE00000) == 0x0C400000) { // MCRR / MRRC: VMOV entre dos registros ARM y un double
         uint32_t rt = (insn >> 12) & 0xF, rt2 = (insn >> 16) & 0xF, op = (insn >> 20) & 1;
+        // El registro D es Vm: bits 3-0 + bit 5 como bit alto (NO los bits 15-12, que son Rt).
+        int vm = (int)((insn & 0xF) | (((insn >> 5) & 1) << 4));
+        uint64_t v = ((uint64_t)sbits(c, vm * 2) | ((uint64_t)sbits(c, vm * 2 + 1) << 32));
         if (op) {
-            uint64_t v = ((uint64_t)sbits(c, vd * 2) | ((uint64_t)sbits(c, vd * 2 + 1) << 32));
             c->r[rt] = (uint32_t)v;
             c->r[rt2] = (uint32_t)(v >> 32);
         } else {
-            uint64_t v = ((uint64_t)c->r[rt2] << 32) | c->r[rt];
-            set_s(c, vd * 2, (uint32_t)v);
-            set_s(c, vd * 2 + 1, (uint32_t)(v >> 32));
+            set_s(c, vm * 2, (uint32_t)v);
+            set_s(c, vm * 2 + 1, (uint32_t)(v >> 32));
         }
         return 1;
     }
