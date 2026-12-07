@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Switch build artifacts
+#
+# The probe is a build-verification tool: its intermediate objects, ELF, NRO
+# and NACP are all reproducible from source and must not be committed.
+# ---------------------------------------------------------------------------
+
+# devkitPro Makefile build (nx/tools/probe/build/)
+tools/probe/build/
+
+# CMake build tree (nx/tools/probe/build-cmake/)
+tools/probe/build-cmake/
+
+# Final probe outputs (written next to the Makefile by the Makefile build)
+tools/probe/ironman2_probe.elf
+tools/probe/ironman2_probe.nro
+tools/probe/ironman2_probe.nacp
+tools/probe/ironman2_probe.map
+tools/probe/ironman2_probe.lst
+
+# SDL2 audio compatibility probe
+tools/probe/sdl_audio_probe/build/
+tools/probe/sdl_audio_probe/sdl_audio_probe.elf
+tools/probe/sdl_audio_probe/sdl_audio_probe.nro
+tools/probe/sdl_audio_probe/sdl_audio_probe.nacp
+tools/probe/sdl_audio_probe/sdl_audio_probe.map
+tools/probe/sdl_audio_probe/sdl_audio_probe.lst
+
+# ---------------------------------------------------------------------------
+# Game data staged from the IPA by tools/nx_slice.py (thin armv6 executable +
+# rebase.bin/binds.bin/slice_info.json/census.json, and the game_app copy).
+# Nothing derived from the original IPA is committed.
+# ---------------------------------------------------------------------------
+
+data/
+

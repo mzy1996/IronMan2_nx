@@ -1,0 +1,21 @@
+# Debug watchpoints for the host harness (see nx/src/cpu/cpu_arm.h).  Loaded from this file, or from
+# NX_WATCHES=<path>; a missing file just means "no watchpoints".
+#
+# columns:  pc  hits  skip  reg  offset  words
+#   pc      guest address to match (exact)
+#   hits    how many times to log (0 = disabled, -1 = unlimited)
+#   skip    log only every (skip+1)-th hit
+#   reg     register used as the memory base for the window, -1 = no dump
+#   offset  byte offset from that register
+#   words   number of 32-bit words to dump
+#
+# Examples (uncomment):
+#
+# Game::DoFrame() entry: `this` is in r0 -> dump the frame-time/state fields at +0x80..+0x160
+#0x980998BC 4 120 0 0x80 16
+#
+# Game::FrameRender() entry
+#0x98099EB0 2 0 4 0x80 8
+#
+# -[AppController mainTimer_onUpdate] gate: r2 is the "current game state id" (-1 = none)
+#0x980519D4 4 0 -1 0 0

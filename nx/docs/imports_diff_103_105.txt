@@ -1,0 +1,76 @@
+import diff: census[armv6] (1.0.3, 520 symbols) vs 1.0.5 (armv6, 515 symbols)
+
+== imported by 1.0.5 (armv6) but NOT by 1.0.3 (census[armv6]): 32
+  _AudioComponentFindNext
+  _AudioComponentInstanceDispose
+  _AudioComponentInstanceNew
+  _AudioOutputUnitStart
+  _AudioOutputUnitStop
+  _AudioSessionGetProperty
+  _AudioUnitInitialize
+  _AudioUnitSetProperty
+  _AudioUnitUninitialize
+  _MPMoviePlayerContentPreloadDidFinishNotification
+  _MPMoviePlayerLoadStateDidChangeNotification
+  _MPMoviePlayerPlaybackStateDidChangeNotification
+  _OBJC_CLASS_$_MPMoviePlayerViewController
+  _OBJC_METACLASS_$_MPMoviePlayerViewController
+  __ZNKSs5c_strEv
+  __ZNKSs5emptyEv
+  __ZNSaIcEC1Ev
+  __ZNSaIcED1Ev
+  __ZNSs3endEv
+  __ZNSs5beginEv
+  __ZNSs5clearEv
+  __ZNSsC1Ev
+  __ZNSsD1Ev
+  __ZNSsaSEPKc
+  __ZSt9terminatev
+  ___fixunsdfdi
+  ___memmove_chk
+  ___memset_chk
+  ___strcat_chk
+  _mach_absolute_time
+  _memset_pattern16
+  dyld_stub_binder
+
+== imported by 1.0.3 (census[armv6]) but NOT by 1.0.5 (armv6): 37
+  __ZNKSs4findEPKcmm
+  __ZNSs12_M_leak_hardEv
+  __ZNSs4_Rep10_M_destroyERKSaIcE
+  __ZNSs9_M_mutateEmmm
+  _alBufferData
+  _alDeleteBuffers
+  _alDeleteSources
+  _alDistanceModel
+  _alDopplerFactor
+  _alGenBuffers
+  _alGenSources
+  _alGetError
+  _alGetFloat
+  _alGetInteger
+  _alGetListenerfv
+  _alGetSourcef
+  _alGetSourcefv
+  _alGetSourcei
+  _alListener3f
+  _alListenerfv
+  _alSource3f
+  _alSourcePause
+  _alSourcePlay
+  _alSourceQueueBuffers
+  _alSourceStop
+  _alSourceUnqueueBuffers
+  _alSourcef
+  _alSourcei
+  _alSpeedOfSound
+  _alcCloseDevice
+  _alcCreateContext
+  _alcDestroyContext
+  _alcGetError
+  _alcMakeContextCurrent
+  _alcOpenDevice
+  _alcProcessContext
+  _alcSuspendContext
+
+== shared: 483

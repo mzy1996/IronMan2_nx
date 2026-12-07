@@ -1,0 +1,729 @@
+# Iron Man 2 (iOS) ? Nintendo Switch ? port status
+
+## Why this is not a simple "recompile"
+
+The Vita port at `src/` works by **mapping the original armv6 Mach-O into RAM and executing it
+natively** (`call_guest` ? `blx` into the guest image). Switch homebrew runs exclusively in
+**AArch64**; Horizon has no 32-bit EL0, so 32-bit ARMv6 code cannot execute at all, no matter what
+renderer is behind it.
+
+A Switch port therefore needs a **CPU emulation layer**. This tree contains that layer:
+
+```
+nx/
+  src/cpu/        ARMv6 + VFPv2 interpreter (ARM state; Thumb + VFP short vectors implemented)
+  src/host/       "the OS": guest arena, ELF loader, NX_SYS_* syscalls, GL dispatch, host test main
+  shim/           the *original Vita runtime* (src/source/*.c) compiled for ARM32 and executed
+                  by the interpreter ? the Vita SDK is replaced by nx syscalls
+  tools/          nx_slice.py (IPA staging), gen_gl.py (GL stubs), probe/ (Switch GLES1 toolchain)
+  docs/           ANALYSIS.md (IPA/slice facts), PLATFORM.md (Switch toolchain), this file
+  data/103,105/   thin armv6 executable + rebase.bin + binds.bin for both IPA versions
+```
+
+The design keeps the proven Vita HLE code byte-for-byte semantics: `macho.c`, `objc.c`,
+`foundation.c`, `uikit.c`, `gles.c`, `audio.c`, `input.c` are compiled with devkitARM and run
+interpreted. ObjC dispatch, softfp ABI, 32-bit pointers, `setjmp/longjmp`, the VFP short-vector
+`CMatrix4` blocks ? everything behaves exactly as on the Vita, because it *is* the same code with
+the same ABI. The only replacement is the OS surface: `sce*`/`gl*`/`vgl*` become `svc #0` calls into
+the host.
+
+## What works (verified)
+
+| Piece | Evidence |
+|---|---|
+| **ARMv6 + VFP interpreter** | `nx/hosttest/run_cpu_test.sh`: the same C body compiled for ARMv6 (softfp/VFP) and for x86-64 produces **identical** results for integer arithmetic, 64-bit mul/div, shifts, branches/switch, byte/halfword memory, structs by value, float/double math, pointer chasing. |
+| **Switch toolchain** | `nx/tools/probe`: `.nro` links with libnx + EGL + mesa GLES1 (`-lGLESv1_CM -lEGL -lglapi -ldrm_nouveau -lnx -lstdc++ -lm`). See `docs/PLATFORM.md`. |
+| **IPA analysis / staging** | `docs/ANALYSIS.md`: 1.0.3 armv6 (7,548,576 B, 32,657 rebase words, 6,013 binds, 162 VFP short-vector blocks, **0 Thumb / 0 NEON**); 1.0.5 is FAT with an armv6 slice (10,135,536 B, 36,935 rebase words, 5,255 binds emitted from LC_DYLD_INFO). |
+| **Guest runtime builds** | `nx/shim/build/shim.elf` (~1.6 MB ARM32): the whole Vita HLE runtime + newlib + libstdc++, linked at `0x90000000`, only nx syscalls underneath. |
+| **Guest runtime boots in the interpreter** | Host harness runs the ELF, the runtime logs through the syscalls (`[GUEST] Iron Man 2 ... iniciando`), makes its file-system checks and reaches the Mach-O loading stage. |
+| **Syscall ABI** | `svc #0`, r7 = number, r0?r5 args, result in r0: log, time, sbrk, open/read/write/lseek/close/stat/mkdir/opendir/readdir, threads, semaphores, GL, input, audio, zlib, info. |
+
+## What is still missing
+
+1. **Host handle table** ? `NX_SYS_OPENDIR` currently returns the host `DIR*` truncated to 32 bits
+   (crashes on the next `READDIR`). Directory/thread handles must be small indices in a table.
+   This is the immediate crash in the host harness.
+2. **Switch platform file (`nx_plat_switch.c`)** ? the syscall layer is written against a small
+   platform interface (`nx_plat_*`, `nx_host.h`); the Windows/pthread implementation exists, the
+   libnx one (audio via audren/SDL2, input via pad, EGL present, `sdmc:` paths) does not yet.
+3. **Switch GL backend** ? `nx/src/host/nx_gl_dispatch.c` (generated) already calls the GLES1 API;
+   on Switch it must be linked against mesa GLES1 and the OES FBO entry points must be fetched with
+   `eglGetProcAddress` (they are **not** in `libGLESv1_CM.a`).
+4. **Audio / video** ? OpenAL and libvorbis are stubs (no mixing, no `.ogg`); AudioQueue/AudioUnit
+   paths compile but the audio syscall only paces the thread. PNG decoding: CgBI PNGs work through
+   `cgbi.c`, plain PNGs are stubbed (libpng missing for ARM32).
+5. **Performance** ? a plain interpreter. The Vita runs this game at 35?40 fps; expect a single-digit
+   fps until a JIT/AOT layer or hot-path native replacements are added. The architecture allows
+   replacing individual guest modules with native AArch64 ones later (same syscall boundary).
+
+## How to build / run
+
+Switch probe (toolchain proof):
+
+```powershell
+C:\devkitPro\msys2\usr\bin\bash.exe -lc "export DEVKITPRO=/opt/devkitpro; cd /j/.../nx/tools/probe && make"
+```
+
+Guest runtime (ARM32) and host test:
+
+```bash
+export DEVKITPRO=/opt/devkitpro
+cd nx/shim && make              # builds build/shim.elf
+cd ../hosttest && bash build_host.sh
+./build/ironman2_host.exe ../shim/build/shim.elf host_log.txt \
+    "<root with ironman2/>" "<path to IronMan2.app>"
+```
+
+CPU interpreter self-test:
+
+```bash
+cd nx/hosttest && bash run_cpu_test.sh    # diffs interpreter vs native x86
+```
+
+## 1.0.5
+
+`nx/data/105` has the thin armv6 slice plus `rebase.bin` (36,935 words) and `binds.bin` (5,255
+entries, generated from LC_DYLD_INFO because 1.0.5 is not PIE and has no external relocs). The
+runtime is binary-agnostic as long as the HLE import tables cover the new symbols; 1.0.5 swaps
+OpenAL for AudioToolbox/MediaPlayer notifications (see `docs/ANALYSIS.md`, import diff), so it
+needs those shims before it can boot. Use the armv6 slice (cpusubtype 6) ? the armv7 slice has
+19,124 NEON instructions the interpreter does not implement.
+
+## Round 2 update (current blocker)
+
+Fixed since the first write-up: syscall results now returned in r0; directory/thread handles are
+table indices; `STREX` register decoding corrected (every `__sync_*` atomic was corrupting memory,
+i.e. ObjC retain); newlib reent initialised from crt0 (`_impure_ptr`, `__sinit`); `_mkdir` and a
+public `mkdir` override added.
+
+The runtime now boots through `gles_init`, `darwin_init`, `objc_rt_init`, `foundation_init`,
+`uikit_init`, `input_init` (log reaches "Foundation lista...", "sin controls.txt...") and stops at
+`macho_load`: newlib `fopen("ironman2/game_app/IronMan2")` fails because arm-none-eabi libgloss
+routes stdio through its devoptab and not all public file wrappers are overridden.
+Next: make DATA_PATH absolute via a generated header (MSYS2 mangles -D...="/..."), or register a
+devoptab / override public open/stat/access as well.
+
+## Round 3 update
+
+Added `nx/shim/src/nx_devoptab.c`: a newlib devoptab registered as the **default device**, forwarding
+open/read/write/seek/fstat/stat/unlink/mkdir and directory iteration to the nx syscalls. This fixed
+stdio for the runtime (Info.plist now loads: "Foundation lista: Info.plist ok"). Also implemented
+timed semaphore waits in NX_SYS_SEMA_WAIT (previously a timed wait blocked forever).
+
+The runtime now reaches the end of `input_init` (it opens `ironman2/rotation.txt` and
+`ironman2/controls.txt`) and then stops/hangs right before `macho_load` opens the game executable:
+the syscall trace ends with a TIME_US call and no further OPEN/READ. Next: inspect that loop (either
+a guest spin on the clock or a newlib fopen/lock path) — with NX_SYS_TRACE=1 the last syscalls are
+visible, and the guest PC can be sampled by the host around the stall.
+
+## Round 4 update
+
+Studied the stall with a host-side PC watchdog and full syscall trace (`NX_SYS_TRACE=1`). The last
+syscalls before the process goes silent are: OPEN("ironman2/game_app/IronMan2", read), two LSEEKs,
+READ of 7,548,576 bytes into 0x901971A0 (the executable), then one more READ — and then the host
+process ends with status 0 without reaching the "[HOST] fin" line and without any interpreter fault
+or `[SYS] exit` record. So the Mach-O read path is now reached and the crash/exit happens just after
+loading the 7.5 MB executable into guest memory (candidates: the guest buffer at 0x901971A0 being
+too large/short for the arena heap, a host-side crash inside the next syscall, or a guest jump to
+address 0 after macho_load returns 0). Next: log the return value of that READ, check the guest
+malloc/heap bounds (sbrk region 0xA0000000-0xAF000000 vs stack at 0xAFF00000), and add a host-side
+`setjmp`-based guard around syscalls to catch host-side crashes.
+
+## Round 6 update - precise blocker
+
+The guest runtime no longer exits silently: it spins inside libgcc `__udivmoddi4` (PC 0x901026E8-0x90102710,
+SP constant, 2.8e9+ instructions) right after `input_init` prints "sin controls.txt". The earlier
+"exit 0" was the same stall racing the timeout. The loop is the bit-by-bit restore-division loop
+(`subs ip, ip, #1; bne`), so either the shift count is enormous (bad operand / divide by zero) or the
+interpreter mis-executes one of the `adcs/sbcs/subs` flag updates for this specific sequence.
+Next: extend `nx/hosttest/guest_tests.c` with the exact libgcc u64-division sequence and edge cases
+(divisor high word 0, n<d, d=0), and log the operands at the `__udivmoddi4` call site.
+
+## Round 7 update - non-determinism
+
+Repeated runs after `input_init` now show two different modes:
+  a) silent end (no FATAL, no [SYS] exit, no [HOST] fin) after "sin controls.txt";
+  b) a spin inside libgcc `__udivmoddi4` (PC 0x901026E8..0x90102710, 2.8e9+ instructions) - i.e. a
+     64-bit division whose loop counter never runs out (garbage/zero divisor, or a flag edge case).
+The variation between runs points at an uninitialised/garbage operand rather than a pure ISA bug.
+Next: (1) add the libgcc u64-division edge cases to the differential test; (2) log the
+`__udivmoddi4` operands at the call site (pc/lr/r0-r3) instead of only the loop registers;
+(3) check whether any guest allocation is used without zero-initialisation (the devoptab/stdio
+buffers are the newest code in that path).
+
+## Round 8 update
+
+Found that newlib malloc was still using libgloss's weak `_sbrk_r` (heap growing from the linker
+`end` at 0x90185EFC) instead of the nx syscall heap. Added a strong `_sbrk_r` override so there is a
+single allocator at 0xA0000000. The stall after `input_init` persists: the process ends with status 0
+in well under 4M instructions, without any FATAL, `[SYS] exit` or `[HOST] fin` line, so the host
+process itself is being terminated (suspected: host-side memory corruption through a syscall handler
+writing guest data with a bad pointer, or a newlib heap abort whose message goes to fd 2 / a broken
+stdio). Next: replace host logging in the signal/atexit handlers with raw `open/write` (stdio may be
+corrupted), and add an explicit marker file write at the end of main to distinguish "returned" from
+"killed".
+
+## Round 9 update - termination is not a normal crash
+
+Added raw (non-stdio) markers in the host harness: `host_atexit.txt` (atexit handler), `host_sig.txt`
+(SIGSEGV/SIGABRT/SIGFPE handler) and `host_end.txt` (after nx_cpu_run returns). A run stops after
+`input_init` with **none** of the three files created and exit status 0 - i.e. the process is torn
+down by a direct `_exit`/`ExitProcess` path, not by a signal, not by returning from main and not
+through libc `exit()`. Combined with the earlier alternating behaviour (silent end vs. an
+`__udivmoddi4` spin) this points at the host runtime (Cygwin) rather than at a guest instruction:
+candidates are host stack exhaustion inside the deep libc call chain or a Cygwin fast-exit path.
+Next: run the whole harness body inside a pthread with a large explicit stack (64 MB) and, if that
+does not change anything, rebuild the host harness with a different host toolchain to compare.
+
+## Round 10 - the "silent exit" was a timeout; the failure is deterministic
+
+Running the harness body on a 64 MB pthread stack did not change anything. Reading the *log file*
+(449 KB) instead of the truncated stdout showed the truth: every run ends in the same
+`__udivmoddi4` spin (3.69e9 instructions, PC 0x901026E8..0x90102710), and the "exit status 0" was the
+timeout wrapper, not a clean exit. So there is exactly one bug: a 64-bit division that never
+finishes - almost certainly a division by zero (or a garbage divisor) issued by the guest right after
+`input_init`, since libgcc does not trap on /0.
+
+Next step is concrete: at the spin, walk the guest stack (SP = 0xAFEFF160) for return addresses in
+0x90000000..0x90186000 and resolve them with addr2line - that identifies the caller of
+__udivmoddi4 and therefore the HLE function/size that is zero.
+
+## Round 12 - interpreter exonerated, the spin is in guest vfprintf
+
+Clean stack walking at the spin (SP=0xAFEFF160) produced a caller chain whose top frame is
+`_svfprintf_r` (newlib's printf), plus `clock_getres` as the nearest symbol for the deeper frames.
+So the endless `__udivmoddi4` is inside the guest's *printf formatting*, not in the loader.
+
+A new differential test with variable 64-bit divisors (forcing libgcc `__udivmoddi4` instead of the
+compiler intrinsic: /10, /2^32, %0xFFFFFFFF, %3 on 0x123456789ABCDEF and 0xFFFFFFFFFFFFFFFF) passes
+exactly. So the interpreter's 64-bit division is correct and the guest printf is hitting a
+pathological value (NaN/Inf/zero precision in `%f`, or a garbage 64-bit value) - i.e. an HLE-side
+garbage value, not a CPU bug.
+
+Next: instrument the guest's `vsnprintf` entry (or `_svfprintf_r`) to log the format string and the
+first arguments when the division loop is entered; the format will name the HLE field that is
+uninitialised.
+
+## Round 13 - the division hang is gone
+
+Added `nx/shim/src/nx_div.c` with our own `__udivmoddi4` (restoring division, 64 bounded
+iterations, plus a `DIV0` log line). It overrides libgcc's version, so the endless loop inside guest
+printf can no longer happen; if a divisor really is 0 it logs `DIV0 n=...` and returns 0.
+Verified the algorithm against the differential test (variable-divisor u64 divisions pass).
+
+Result: the multi-billion-instruction spin is gone (no more `[CPU] pc=0x901026E8` samples). The
+runtime now runs <16M instructions after `input_init` and the host process ends with status 0 without
+`atexit`, without returning from main and without any `[SYS] exit`/`fault` line - the same
+"fast silent termination" seen before, now without the spin masking it.
+
+Next: (1) check whether a `DIV0` line appears in `host_log.txt` (narrows the HLE field); (2) if not,
+put the harness `body()` in front of a custom `SIGSEGV`/`SIGABRT` handler that writes with raw
+syscalls *and* also install `_set_invalid_parameter_handler` / Windows exception filter, because the
+current handlers never run; (3) as a fallback, run the same guest ELF in a plain Cygwin debug build
+with `-DDEBUG` output of the last 64 executed PCs kept in a ring buffer in the interpreter.
+
+## Round 14 - harness now reports a clean fault: heap corruption
+
+With `__udivmoddi4` replaced (no more spin) and bounds checks added to the syscall buffers, the run
+ends with a *clean* interpreter fault and a `[HOST] fin` line:
+
+    [SYS] READ con buffer invalido 0x00000005 len 1024
+    [CPU] fault: load32 en 0x00000001 (pc 0x900D2078, lr 0x900D2070)
+    [HOST] fin: reason=3 insns=704467
+
+`0x900D2078` resolves to newlib `_free_r`: the heap is corrupted, and the corrupted object is a stdio
+FILE whose buffer pointer became 5 (hence the bogus READ of 1024 bytes to address 5). So the next
+bug is a bad write into newlib's heap/stdio state - most likely a buffer-size mismatch between a
+guest structure and the host side of a syscall (the newest code is the devoptab: `dev_stat`/
+`dev_dirnext`/`dev_read` and the `SceIoDirent`/`SceIoStat` copies).
+
+Next: (1) make the guest log path stdio-free (log.c already uses sceIo*, but newlib stdio is used by
+macho_load's `fopen`); (2) run newlib's own heap consistency check by calling `malloc_trim`/`mallinfo`
+or by interposing `malloc`/`free` in the shim and logging the first out-of-range write; (3) compare
+`sizeof(SceIoDirent)`/`sizeof(SceIoStat)` guest vs host layout (the host host-side struct must match
+exactly).
+
+## Round 15 - loader now uses sceIo*, new fault is a guest store to 0x8
+
+`macho.c:read_file` under `NX_PORT` now uses `sceIoOpen/sceIoLseek/sceIoRead/sceIoClose` (nx syscalls)
+instead of newlib stdio. The run advances to a different fault:
+
+    [CPU] fault: store32 en 0x00000008 (pc 0x9001E988, lr 0x900042F4)  (lr is in the shim glue)
+
+Important observation: log lines that contain numbers are garbled again ("drawable 11:x23: ->
+pantalla 47:x274" instead of 320x480 -> 960x544), and the garbage changes between builds. That means
+`snprintf` itself is producing wrong digits, i.e. the corruption affects number formatting (or the
+varargs), not just the loader. Since `nx_div.c` overrides `__udivmoddi4` which newlib formatting can
+use, the override must be validated (or temporarily removed) before blaming anything else.
+
+Next: (1) add a printf self-test to the guest (format 0/1/320/480/1234567 with %d/%u/%llu and dump
+the strings through the LOG syscall) and compare with the host; (2) if nx_div is wrong, keep the
+bounded loop but fix it (or revert and special-case divisor==0 only), since libgcc's version hangs
+only on the pathological input; (3) then continue with the store-to-0x8 fault.
+
+## Round 16 - ROOT CAUSE FOUND: 32-bit division in the interpreter is off by one
+
+A guest self-test now prints its formatted string through the log syscall:
+
+    selftest int=11: uint=23: ll=05<83936 3399 hex=00ABCDEF str=ok
+
+Hex and strings are correct, decimal is garbage -> the runtime 32-bit division is wrong. The
+differential test only used constant divisors before (constant-folded by the compiler); adding
+volatile divisors exposes it:
+
+    320 / 10      native 32   interpreter 31
+    320 % 10      native  0   interpreter 10
+    0xFFFFFFFF/3  native 1431655765  interpreter 1431655764
+
+So libgcc `__udivsi3` (the ARM asm routine, used by newlib printf for every decimal digit) computes a
+quotient one too small. From its disassembly the suspicious step is the unrolled conditional sequence
+
+    cmp   r0, r1, lsr #2
+    subcs r0, r0, r1, lsr #2
+    orrcs r2, r2, r3, lsr #2
+
+i.e. either the shifted operand of the conditional CMP/SUB is wrong, or a `cs`-condition/flag update.
+Next: build a single-instruction unit test (cmp/sub/orr with lsr operands and CS) and bisect.
+This explains the garbled numbers in every log line and probably a large part of the downstream
+crashes (paths/sizes formatted by snprintf).
+
+## Round 17 - two major bugs fixed; Mach-O now loads and rebases
+
+1. **Interpreter flag bug (ROOT CAUSE of the garbled numbers)**: SUB/CMP/ADD were computing their
+   flags with the CPSR carry as carry-in. Only ADC/SBC/RSC may use it. Fixed in `arm_dispatch`:
+   ADD/CMN use carry-in 0, SUB/CMP use carry-in 1 (no borrow), SBC/RSC use C. The differential test
+   (with volatile 32-bit divisors, which exercise libgcc `__udivsi3`) now passes, and the guest's
+   self-test prints `int=320 uint=480 ll=1234567890123 hex=00ABCDEF` correctly.
+
+2. **Syscall stub clobbered r7**: `nx_sys.S` used r7 for the syscall number without saving it, but
+   r7 is callee-saved - every guest function keeping a value in r7 across a syscall lost it. Now the
+   stub pushes/pops r7.
+
+With both fixed the runtime gets much further:
+
+    [GUEST] Mach-O: imagen 0x00001000-0x00507000 -> 0x98001000 (TEXT 0x4C4000 bytes, 2 segmentos, entry 0x00011BCC)
+    [GUEST] rebase: 32657 palabras
+    [GUEST] read_file size=...,0x...            (binds.bin)
+    [CPU] fault: store32 en 0xFFFFFE9C (pc 0x9001F2AC)
+
+The fault is `str r0, [fp, #-356]` inside `macho_load` right after `macho_resolve()` returns - i.e.
+the frame pointer (r11/fp) is 0 at that point. So a callee does not preserve r11: next step is to
+find it (candidates: a hand-written asm stub or an LDM/STM/pop path in the interpreter that loses
+r11), by logging r11 at `macho_load` entry and after each call in the binds loop.
+
+## Round 18 - r11 (fp) is lost inside macho_resolve
+
+Instrumented the binds loop with `__builtin_frame_address(0)`:
+
+    pre-resolve fp=0xafeffde4,0x00000000
+    [CPU] fault: store32 en 0xFFFFFE9C (pc 0x9001F374)
+
+The faulting store is the one that saves `macho_resolve(...)`'s result into a local
+(`str r0, [fp, #-356]`), and the "post-resolve" log never runs: r11/fp is already 0 when
+macho_resolve returns. So a callee in that path (`strdup` -> newlib malloc, `imports_lookup` ->
+strcmp, or `macho_thunk` -> memcpy/our kubridge stubs) fails to preserve r11.
+
+Since the interpreter now passes a large differential test, the likely culprits are (a) a hand-written
+newlib/memcpy path in libc, or (b) an LDM/STM corner case with `{r4-r11, lr}` in the interpreter.
+Next: a dedicated asm test (push {r4-r11,lr} / pop {r4-r11,pc} around a call that itself does
+ldm/stm) in the differential harness, and a bisect of `macho_resolve` (log r11 before/after strdup
+and before/after macho_thunk).
+
+## Round 20 - r11 is lost across a *call*, not by imports_lookup/macho_thunk
+
+Instrumented macho_resolve with the frame pointer printed at entry, after imports_lookup, and after
+macho_thunk:
+
+    res:in 0xafeffc44
+    res:look0xafeffc44
+    res:thk0xafeffc44
+    [CPU] fault: load32 en 0xFFFFFFEC (pc 0x9001ED8C)
+
+The fault is the function epilogue `sub sp, fp, #20; pop {r4,r5,r6,r7,fp,pc}` - so fp became 0
+*after* the last nx_fp() log, i.e. during the call to nx_fp/nx_guest_log itself (its LR at fault time
+is inside nx_guest_log). Conclusion: the callee-saved r11 is not restored by a plain C call, which
+points squarely at the interpreter's LDM/STM path for lists like `push {r4-r11,lr}` /
+`pop {r4,r5,r6,r7,fp,pc}` (r11 = fp in the shim, which is built with -fno-omit-frame-pointer).
+
+Next: dedicated asm test in the differential harness - a naked function that sets r11, calls a C
+function, and returns r11 - then fix arm_ldm_stm.
+
+## Round 21 - the plain LDM/STM path is fine; suspect VFP save/restore
+
+Added `.S` probe to the differential harness (`nx/hosttest/asmtest.S`): a naked function does
+`push {r4-r11,lr}`, sets r11 = 0x5A5A, `bl` a normal C function, returns r11, then `pop {r4-r11,pc}`.
+The interpreter returns 0x5A5A and the whole differential test passes -> LDM/STM with r11 in the list
+and a plain call preserve r11 correctly.
+
+So the fp corruption seen in macho_resolve must come from a different mechanism. The remaining
+suspect is the **VFP callee-saved save/restore** (`vpush {d8-d15}` / `vpop {d8-d15}`), which newlib's
+printf/float paths use: if nx_vfp_ldst gets the register count or the DB writeback wrong, `sp` ends up
+off by some amount and the epilogue `pop` reads garbage into fp.
+Next probe: extend asmtest.S with `vpush {d8-d15}` / `vpop {d8-d15}` around the call (and a variant
+with `vpush {s16-s31}`), then fix nx_vfp_ldst if it fails.
+
+## Round 22 - BREAKTHROUGH: binds and ObjC registration now complete
+
+Switching the guest runtime to `-fomit-frame-pointer` (the shim relied on r11 as a frame pointer and
+some path was corrupting it) unblocked the whole loader. The run now produces:
+
+    [GUEST] binds: 6013 slots, 0 imports sin implementar
+    [GUEST] VFP vector -> NEON: 162 bloques
+    [GUEST] cfstrings: 277 (24 UTF-16 convertidos)
+    [GUEST] objc: 29 clases del juego, 0 categorias, 487 selrefs, 123 clases en total
+    [SYS] exit(1) desde 0x90024244
+    [HOST] fin: reason=1 insns=52,412,578
+
+So: Mach-O load, rebase (32657), binds (6013, zero unimplemented imports!), ObjC class
+registration, CFString conversion and VFP-block patching all complete. The run now ends with a guest
+`exit(1)` right after `objc_init_image`, i.e. at the start of `macho_run_inits()` (the 297 global
+constructors) - likely a C++ static initialiser or a fatal path.
+
+Two immediate follow-ups:
+1. **Disable `patch_vfp_vectors()` under `NX_PORT`**: it rewrites 162 VFP short-vector blocks to
+   NEON, and the interpreter does not implement NEON (it implements VFP vectors natively, which is
+   the whole point of the design). The log line "VFP vector -> NEON: 162 bloques" means the game
+   text is now full of NEON instructions.
+2. Resolve 0x90024244 (guest exit(1)) and add a per-constructor log in `macho_run_inits`.
+
+## Round 23 - THE GAME EXECUTABLE IS NOW RUNNING
+
+1. Disabled `patch_vfp_vectors()` under `NX_PORT` (the interpreter executes the original VFP
+   short-vector code; rewriting to NEON would be fatal). Log no longer prints "VFP vector -> NEON".
+2. Added single-threaded `__cxa_guard_acquire/release/abort` (`nx/shim/src/nx_cxx.c`): libstdc++'s
+   `std::ios_base::Init` static initialiser was throwing `__gnu_cxx::__throw_concurrence_broadcast_error`
+   (guard mutex needs gthreads) and calling exit(1).
+
+With both, the run reaches the game's own code:
+
+    [GUEST] binds: 6013 slots, 0 imports sin implementar
+    [GUEST] cfstrings: 277 ...
+    [GUEST] objc: 29 clases del juego ... 123 clases en total
+    [CPU] fault: store32 en 0x004FD0AC (pc 0x9800EDBC, lr 0x900240AC)   <-- pc is INSIDE IronMan2
+    [HOST] fin: reason=3 insns=39,732,872
+
+So the 297 global constructors are executing (call_guest -> 0x9800xxxx). The fault is a store through
+a pointer whose value is still the un-slid Mach-O vmaddr (0x004FD0AC instead of 0x984FD0AC): a rebase
+word is missing from `rebase.bin`. The analysis agent flagged exactly this: ios_prep's capstone
+`CodeScan` adds 811 __text literal words on top of the conservative set; `nx/tools/nx_slice.py` has
+`--extra-code-literals` for that case.
+
+Next: regenerate `nx/data/103/rebase.bin` with `--extra-code-literals`, copy it into the host data
+dir, and re-run; then annotate 0x9800EDBC in the Mach-O to see which static it is.
+
+## Round 24 - rebase granularity is the remaining blocker
+
+Regenerated the tables with `--extra-code-literals` (32,851 words, 194 extra __text literals, no
+duplicates) and re-ran: the previous "missing slide" store disappeared but a *double-slide* read
+appeared (`load32 en 0x304C54C8`, i.e. 0x984C54C8 + 0x98000000). Disassembly of the faulting idiom
+confirms the classification problem:
+
+    9800EDA0: ldr  r4, [pc, #0x1CC]     ; literal at __text:0xEF74
+    9800EDAC: add  r4, pc, r4           ; PIC: needs the literal rebased to reach 0x984FD0AC
+    9800EDB8: strb r3, [r4, #0x150]
+
+So some __text literals *must* be rebased (absolute-pointer idiom) while others must not (pure
+offset idiom) - exactly the distinction ios_prep.py's capstone `CodeScan` makes.
+
+**Next step: stop approximating and use the Vita generator directly.** `src/tools/ios_prep.py` is the
+script that produced the *working* Vita tables (32,657 conservative + 811 CodeScan = 33,468 words for
+1.0.3). Run it on the thin 1.0.3 executable to produce rebase.bin/binds.bin, drop them into
+`nx/hosttest/data/ironman2/`, and re-run. That is the highest-value step for the next round.
+
+## Round 25 - MILESTONE: the game main() runs; HLE gaps are now the work
+
+Generated the tables with the **proven Vita generator** (`src/tools/ios_prep.py`, capstone recursive
+descent): `rebase: 33468 palabras, binds: 6013 slots, literales de codigo: 832, tablas de salto: 111,
+cobertura __text 96.8%`. Copied them into the host data dir and re-ran. Result:
+
+    [GUEST] objc: -[NSDateFormatter stringFromDate:] sin implementar
+    [GUEST] NSThread -> -[sendInfoInterface sendInfo]
+    [GUEST] pthread_create(0x00052AF8, stack 512 KB) -> 88
+    [GUEST] juego: pthread_create
+    [GUEST] el juego llamo exit(1)
+    [SYS] exit(0) desde 0x90024044        (main.c:124: call_guest(gmain) returned)
+
+So all 297 constructors ran, the game's `main()`/`UIApplicationMain` started, it created its worker
+thread, hit an unimplemented ObjC method, and then took its own `exit(1)` path. The runtime then
+exited cleanly (no interpreter fault).
+
+The rebase/binds problem is solved - the Vita tables are the correct ones (the previous `nx_slice.py`
+approximation missed/over-applied __text literals).
+
+Next: (1) collect every "sin implementar" line from the log - that is now the HLE to-do list
+(NSDateFormatter is the first); (2) find why the game calls exit(1) right after pthread_create
+(thread start semantics in `darwin.c` -> `sceKernelCreateThread/StartThread` -> our syscalls; the
+worker may never run); (3) then the first frame.
+
+## Round 26 - why the game exits(1): newlib pthread_create fails
+
+The unimplemented ObjC items are the usual empty stubs (MPMedia*, NSDateFormatter, UIScrollView, ...),
+which the Vita port also stubbed, so they are not fatal. The real problem is right after:
+
+    NSThread -> -[sendInfoInterface sendInfo]
+    pthread_create(0x00052AF8, stack 512 KB) -> 88
+    juego: pthread_create
+    el juego llamo exit(1)
+
+`darwin.c:d_pthread_create` implements the game's pthread_create with **newlib's** `pthread_create`.
+arm-none-eabi newlib's pthread needs the `__syscall_thread_create/join/detach/self/exit` layer, which
+is not provided by the shim, so the call fails (rc 88 = ENOSYS-ish) and the game aborts. That also
+explains the missing "[HOST] hilo de invitado" line: no guest thread was ever created.
+
+Fix options (next round):
+1. Implement `__syscall_thread_*` for newlib in the shim over the nx syscalls (needs a small
+   trampoline that enters guest code with the pthread start routine), or
+2. Under `NX_PORT`, rewrite `darwin.c:d_pthread_create` to use
+   `sceKernelCreateThread`+`sceKernelStartThread` (our stubs already spawn host threads that enter
+   the guest) with a small guest trampoline calling `fn(arg)`.
+Note the guest-stack allocation and the `pthread_attr_t` path can then be dropped for NX_PORT.
+
+## Round 27 - game threads work; autorelease-pool state is shared between them
+
+Rewrote `darwin.c:d_pthread_create` for `NX_PORT`: it now creates the game's threads through
+`sceKernelCreateThread` + `sceKernelStartThread` (our stubs spawn host threads that enter the
+interpreter), with a small guest trampoline (`thread_tramp_guest` -> `call_guest(fn, arg)`). The game
+no longer exits(1) and the log shows real threads:
+
+    [HOST] hilo de invitado 0x90003F40 sp=0xA0CB0000
+    [GUEST] pthread_create(0x00052AF8, stack 512 KB) -> 0
+    [HOST] hilo de invitado 0x9001FB68 sp=0xA0CC0000
+    [CPU] fault: store32 en 0x4CBBC324 (pc 0x9001E850)
+    [HOST] fin: reason=3
+
+The fault is `objc_pool_push` (`objc.c:437`): the autorelease-pool stack (`cur_pool`, a per-thread
+stack in the Vita port via TLS) is shared between the main thread and the new worker, so its index
+becomes garbage and the push writes outside the pool array.
+
+Next: make the autorelease pool per-thread (index the pool stacks by `sceKernelGetThreadId()`, or
+allocate one pool stack per thread on first use), then re-run - the worker thread can then proceed.
+
+## Round 28 - FIRST FRAME PRESENTED
+
+Fixed the autorelease pool to be per-thread (`cur_pool` keyed by `sceKernelGetThreadId()` under
+NX_PORT) and disabled the Vita diagnostic watchdog's deliberate crash (`uikit.c`, NX_PORT only).
+
+The runtime now enters the game run loop and presents a frame:
+
+    [GUEST] vivo: 1 frames presentados, 0 draw calls
+    [GUEST] E [WATCHDOG] 8 s sin presentRenderbuffer ni E/S (frames=1, ultimo archivo ironman2/Documents/save.cpd)
+
+So: game main + worker threads + run loop + present path all work; it sits at 1 frame with 0 draw
+calls, i.e. the game is idling/waiting (last file touched: Documents/save.cpd) and never issues more
+draws in the host test (null GL backend: `glGenTextures`/FBO calls return 0, so the renderer may be
+waiting on a resource).
+
+Next: (1) make the host null-GL backend return *plausible* handles (glGenTextures/glGenFramebuffers
+non-zero, glGetError 0, glGetIntegerv for viewport/scissor, glGetString a real-looking version) so
+Irrlicht can finish device init; (2) check what the game thread waits on after loading save.cpd;
+(3) then the first real draw.
+
+## Round 29 - null GL improved; the frame loop is driven by an NSTimer that is not firing
+
+Host null-GL now returns real handles (glGenTextures/Buffers/Framebuffers/Renderbuffers hand out
+increasing ids, glGetIntegerv answers GL_VIEWPORT 0,0,320,480 and GL_MATRIX_MODE, glGetString says
+"OpenGL ES-CM 1.1 (null GL backend)"). The game gets past the extension query
+("juego: GL_OES_draw_texture") but still sits at 1 presented frame / 0 draw calls.
+
+The lifecycle log explains it:
+
+    NSTimer 0.0000s -> -[AppController mainTimer_onUpdate] (repite)
+    run loop principal
+    hilo de invitado ... (worker thread)
+
+So the game's update/render loop is driven by a repeating NSTimer (`mainTimer_onUpdate`); the run
+loop is alive ("vivo" every 10 s) but the timer callback never produces another present.
+
+Next: inspect `uikit.c`'s NSTimer implementation and `ui_runloop_forever`:
+(1) is the timer scheduled on the thread that runs the loop? (2) does `mainTimer_onUpdate` get called
+and return early (e.g. because it waits on the worker thread / a CADisplayLink)? (3) log entry/exit of
+`mainTimer_onUpdate` via the objc_msg hook to confirm it fires at all.
+
+## Round 30 - the run loop and timer plumbing
+
+`ui_runloop_forever` (uikit.c) starts a watchdog thread, then loops
+`objc_pool_push(); ui_runloop_tick(0.02); objc_pool_pop();` and logs "vivo: N frames" every 10 s.
+`ui_runloop_tick` does input/IME/accelerometer/layout, `gcd_main_tick()`, deferred alerts, movie
+notification and - only at depth 1 - `ns_run_timers()`, which returns the wait time; the loop then
+sleeps up to `max_wait` (20 ms).
+
+So the timer path is: `ns_run_timers()` in foundation.c. The game armed
+`NSTimer 0.0000s -> -[AppController mainTimer_onUpdate] (repite)` (a 0-second repeating timer).
+Since the run loop is alive but frames stay at 1, the next step is to instrument
+`ns_run_timers`/the timer fire in foundation.c (log when a timer is due and when its selector is
+invoked) and confirm whether `mainTimer_onUpdate` runs and where it returns early.
+
+## Round 31 - timers DO fire; the callback itself does not present
+
+Instrumented `ns_run_timers` (foundation.c) with a capped log. Result:
+
+    [GUEST] [271] I timers: 1 disparos
+    [GUEST] [271] I timers: 1 disparos
+    ...
+
+So the repeating 0-interval NSTimer for `-[AppController mainTimer_onUpdate]` is being fired every run
+loop tick (many times per second). The run loop, timer scheduling, owner-thread check and objc
+dispatch are all working.
+
+But frames stay at 1 and draw calls at 0, so `mainTimer_onUpdate` itself returns without reaching
+`presentRenderbuffer`/draw. Most likely the game is still in an initialisation/loading state (it
+loaded `Documents/save.cpd` and then waits for the worker thread or a resource).
+
+Next: trace `mainTimer_onUpdate` (log entry/exit in the objc hook, or `l_info` at the start of the
+selector implementation once found in `objc` selectors) and what it waits on - i.e. compare our HLE
+state (view/window/EAGL context, worker thread progress) with the Vita log of a working run.
+
+## Round 32 - the run loop is healthy; the game is waiting logically
+
+PC sampling during the idle phase shows the loop doing its normal work (time, input, timers,
+`ns_run_timers`), with no deadlock and no interpreter fault: ~1.5e9 instructions over 20 s of host
+time, 2 guest threads alive, 1 presented frame, 0 draw calls. So the game is *running* but its
+`mainTimer_onUpdate` keeps returning before rendering - it is waiting for game-level state (loading /
+worker thread completion), not stuck in the port.
+
+Remaining work to reach real rendering (in order):
+1. Trace `-[AppController mainTimer_onUpdate]`: log entry/exit and the ObjC messages it sends (the
+   objc_msg hook can be filtered by selector name) to find the early return;
+2. Check the worker thread's progress (`-[sendInfoInterface sendInfo]`) - it may be waiting on a
+   semaphore/notification that the HLE should deliver;
+3. Compare with the Vita port's working log (`port_progress.md` run notes) to see which messages are
+   missing;
+4. Then: real draw calls, then the Switch platform layer (`nx_plat_switch.c`: libnx + EGL/GLES1 from
+   `nx/tools/probe`, audren/SDL2 audio, pad input, `sdmc:` paths) and the `.nro` build.
+
+## Overall achievement summary (as of round 32)
+
+Working, verified:
+- ARMv6 + VFPv2 interpreter with a differential test suite (also caught and fixed real ISA bugs:
+  CMP/SUB/ADC flag carry-in, STREX register decoding, LDM/STM `r7` syscall clobber).
+- The complete PS Vita HLE runtime rebuilt as an ARM32 guest module and executed by the interpreter.
+- newlib integration (reent, custom devoptab, single sbrk heap, timed semaphores) and the NX syscall
+  layer (files, time, threads, semaphores, GL, input, audio stub, zlib, info).
+- Mach-O load + the *Vita-proven* rebase/binds tables (33,468 / 6,013, zero unimplemented imports),
+  ObjC class registration, 297 constructors, game `main()`, guest threads, run loop, first presented
+  frame.
+Not yet: real rendering / draw calls, Switch platform layer and `.nro`, audio output, 1.0.5 HLE gaps.
+
+## Round 33 - game code is executing heavily (PCs inside IronMan2)
+
+PC sampling in the idle phase now shows game addresses:
+
+    [CPU] pc=0x980998F8 lr=0x9002418C insn=385875968
+    [CPU] pc=0x90024158 lr=0x98055444 insn=402653184
+
+i.e. the game's own code (0x98xxxxxx, inside the loaded Mach-O) is running for hundreds of millions
+of instructions, with no file I/O and no semaphore activity (the SEM instrumentation never fired).
+So the game is spinning in its own logic - most likely a wait loop for a flag/state that another
+thread should set (the worker created by NSThread), or a load loop that expects an HLE event.
+
+Next: (1) resolve 0x980998F8 / 0x98055444 against the Mach-O symbol table (`tools/annotate.py` or
+`ios_prep` symbols) to see which function; (2) check the worker thread's state (it was started but
+never logged "terminado"); (3) look for the ObjC message the game expects from the worker
+(`-[sendInfoInterface sendInfo]` was the last one logged).
+
+## Round 36-38 (resumed) - the timer callback IS dispatched and responds
+
+Instrumented the timer path in `foundation.c`:
+
+    timer -> target=0xa0c08e88 sel=0x984a6c05 responds=1 draws=0
+
+`target` is a live guest object, `sel` is the game's own interned selector string
+(0x984a6c05 = __objc_methname + slide, which is why it looks like a data pointer), and
+`objc_responds` returns 1 - so `objc_msg` does dispatch to the game's
+`-[AppController mainTimer_onUpdate]`. It runs, but nothing reaches `glDraw*`/present
+(draws stay 0), i.e. the game's own update logic stays in its loading/waiting state.
+
+So the remaining gap is purely game-level state, not the HLE dispatch. Next diagnostics:
+(1) count how many times `mainTimer_onUpdate` is entered (objc hook by selector name);
+(2) inspect what it waits on - likely the worker thread started for
+`-[sendInfoInterface sendInfo]`; log that thread's completion and any notification it posts;
+(3) compare with the Vita run notes in `src/port_progress.md` (which messages appear before the
+first real frame there).
+
+## Round 39 - nib.txt was missing; the game asks for a GLES2 context
+
+1. `nib.txt` was never generated for the host data dir, so `load_nib()` failed and the UI delegate /
+   window were not set up from the nib. Generated it with the port's own tool:
+
+       python -I src/tools/nib_prep.py extract_103/Payload/IronMan2.app/MainWindow.nib nx/hosttest/data/ironman2/nib.txt
+
+   -> "delegate igphtmlAppDelegate / window 320x480 / outlet owner delegate / outlet delegate window".
+   The log now shows "nib: delegate igphtmlAppDelegate" and "delegate: AppController".
+
+2. Added a log for failed file opens. Besides the optional ones (rotation.txt, controls.txt,
+   defaults.txt) the game also fails to open `Documents/global` and `Documents/save.cpd` (no saves
+   yet - expected on a first run).
+
+3. The GL context log reveals the important detail:
+
+       EAGLContext initWithAPI:2        (GLES2)
+       EAGLContext: API 2 (GLES2) - ... este runtime solo probo GLES1
+       EAGLContext initWithAPI:1        (fallback)
+       renderbufferStorage:fromDrawable: 320x480
+
+   The game requests a **GLES2** EAGL context; the Vita HLE logs an error and falls back to GLES1.
+   The drawable is then created (320x480) and the game presents exactly one frame, then never again.
+
+Next: (a) decide whether to *honour* the GLES2 request (mesa on Switch supports GLES2; the guest's
+gles.c would need a GLES2 path) or keep GLES1; (b) find where the render cycle stops - likely the
+game's GLKViewController/CADisplayLink or its expectation of a GLES2 drawable.
+
+## Round 40 - ROOT CAUSE of the "no frames" stall: 64-bit timeval against a 32-bit iOS guest
+
+Two ABI bugs, both in the shim, both invisible until something actually asks for the time:
+
+1. **`_gettimeofday_r` was never implemented.** arm-none-eabi libgloss returns -1, and the game's
+   `System::CurrentTimeMillis()` turns a failed `gettimeofday` into 0, so `Game::DoFrame`'s frame
+   limiter (`while (now - last <= 24) ...`) spun forever the first time DoFrame ran. Fixed in
+   `nx/shim/src/nx_libc.c` on top of `nx_sys_time_us()` (epoch based at 2010-01-01 so date
+   formatting in game code stays sane).
+
+2. **The first version of that fix wrote 16 bytes into the guest's 8-byte `struct timeval`.** This
+   devkitARM newlib is built with a **64-bit `time_t`**, while the guest is an iOS ARM32 binary with
+   the Darwin layout `{ u32 tv_sec; u32 tv_usec; }`. Writing through the header's struct clobbered
+   the caller's stack: Irrlicht's `CIrrDeviceStub` constructor lost its frame pointer (`r7`) inside
+   `os::Timer::initTimer()` -> `gettimeofday`, and died on the next `pop` with
+   `[CPU] fault: load32 en 0x0004F9A9`. `_gettimeofday_r` now fills the two 32-bit words by hand.
+
+   This is the same class of bug as the Vita port's hosttest note ("`time_t` de 32 bits"): **any
+   guest-visible struct that contains `time_t`/`long` must be written field by field with the iOS
+   layout**, never through the newlib header.
+
+With both fixed the game gets past device creation for the first time:
+
+    [GUEST] [442] I glTexImage2D lv0 512x512 ...
+    [GUEST] [489] I NSThread -> -[VoxDummyNSThreadClass dummy]
+    [GUEST] [490] I pthread_create(0x002EDA34, stack 512 KB) -> 0     (Vox audio thread)
+    [GUEST] [492] I alcOpenDevice -> 0x90122b24
+    [GUEST] [492] I juego: SoundManager constructor..
+    [GUEST] [10000] I vivo: 2 frames presentados, 2 draw calls
+
+So the game now **draws and presents** (2 draw calls are the first real GL draws of this port), and
+both guest threads (main run loop + Vox) plus the watchdog are alive for minutes with no fault.
+
+Debug tooling added this round (all under `nx/tools/`): `sym.py` (0x98xxxxxx -> Mach-O symbol,
+0x90xxxxxx -> shim addr2line), `dis.py` (objdump on the Mach-O `__text` with BL annotation),
+`xref.py` (callers of a function / pointer tables), `findstr.py` (strings -> referencing code),
+`pc_hist.py` (PC-sample histogram per guest thread), plus **watchpoints** in the interpreter
+(`nx/hosttest/watches.txt`, `NX_WATCHES`): log registers and a memory window when the guest executes
+a given PC - this is what located the corrupted `r7` without touching the guest image.
+
+Also: the host harness must be started from a directory on a local volume
+(`nx/hosttest/run_host.sh` copies the binary to `%TEMP%`): msys2 (Cygwin) binaries that *live* on this
+workspace volume die at startup with `NtCreateDirectoryObject(... msys-2.0S5-...): 0xC0000022`.
+
+Next (in order):
+1. **The main run loop is a no-op.** `-[AppController mainTimer_onUpdate]` is dispatched every tick,
+   but its very first check reads a game global at image va `0x4f3a28` (resolved at runtime to
+   `0x984F3A28`) which is **0xFFFFFFFF**, so `cmn r2,#1` takes the branch to the epilogue and the
+   method returns immediately (watchpoints at `0x980519d4/d8` show r2 = -1 on every call). Nothing
+   else in the game ever asks for a frame, which is why frames stay at 2. Static scan
+   (`nx/tools/findaddr.py 0x4f3a28`) shows the slot is used by `GameState::UpdateCurrentState`,
+   `GameState::RenderCurrentState` and `-[GLLiveViewController myInit]`, i.e. it is the game-state
+   "current state id" and still says "none": the GameState machine never switched on. Find who is
+   supposed to switch it (probably the EAGLView "start"/`-applicationDidFinishLaunching:` path, or
+   the SoundManager constructor that runs right before the stall) and why it stays -1.
+2. `-[NSThread isMultiThreaded]` is unimplemented (returns 0). The Vox audio thread already exists
+   at that point, so it must return YES - a number of Cocoa paths (run loop / locking) branch on it.
+3. Then the Flash menu (gameswf) load, the title screen, and the GLES2-vs-GLES1 question above.
+

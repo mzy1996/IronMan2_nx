@@ -1,0 +1,182 @@
+__dynamic_cast
+__end__
+glActiveTexture
+glAlphaFunc
+glAlphaFuncx
+glBindBuffer
+glBindFramebuffer
+glBindRenderbuffer
+glBindTexture
+glBlendEquation
+glBlendFunc
+glBlendFuncSeparate
+glBufferData
+glBufferSubData
+glClear
+glClearColor
+glClearDepthf
+glClearDepthx
+glClearStencil
+glClientActiveTexture
+glClipPlanef
+glClipPlanex
+glColor4f
+glColor4x
+glColorMask
+glColorPointer
+glCompressedTexImage2D
+glCopyTexImage2D
+glCopyTexSubImage2D
+glCullFace
+glDeleteBuffers
+glDeleteFramebuffers
+glDeleteProgram
+glDeleteRenderbuffers
+glDeleteTextures
+glDepthFunc
+glDepthMask
+glDepthRangef
+glDepthRangex
+glDisable
+glDisableClientState
+glDisableVertexAttribArray
+glDrawArrays
+glDrawElements
+glEnable
+glEnableClientState
+glEnableVertexAttribArray
+glFinish
+glFlush
+glFogf
+glFogfv
+glFogx
+glFogxv
+glFramebufferRenderbuffer
+glFramebufferTexture2D
+glFrontFace
+glFrustumf
+glFrustumx
+glGenBuffers
+glGenerateMipmap
+glGenFramebuffers
+glGenRenderbuffers
+glGenTextures
+glGetBooleanv
+glGetError
+glGetFloatv
+glGetIntegerv
+glGetPointerv
+glGetString
+glHint
+glIsEnabled
+glIsTexture
+glLightfv
+glLightModelfv
+glLightModelxv
+glLightxv
+glLineWidth
+glLineWidthx
+glLoadIdentity
+glLoadMatrixf
+glLoadMatrixx
+glMaterialf
+glMaterialfv
+glMaterialx
+glMatrixMode
+glMultMatrixf
+glMultMatrixx
+glNormal3f
+glNormalPointer
+glOrthof
+glOrthox
+glPixelStorei
+glPointSize
+glPolygonOffset
+glPopMatrix
+glPushMatrix
+glReadPixels
+glRenderbufferStorage
+glRotatef
+glScalef
+glScissor
+glShadeModel
+glStencilFunc
+glStencilMask
+glStencilOp
+glTexCoordPointer
+glTexEnvf
+glTexEnvfv
+glTexEnvi
+glTexImage2D
+glTexParameterf
+glTexParameteri
+glTexParameteriv
+glTexSubImage2D
+glTranslatef
+glVertexAttrib4f
+glVertexAttribPointer
+glVertexPointer
+glViewport
+sqlite3_bind_blob
+sqlite3_bind_text
+sqlite3_close
+sqlite3_column_blob
+sqlite3_column_bytes
+sqlite3_column_count
+sqlite3_column_text
+sqlite3_errmsg
+sqlite3_finalize
+sqlite3_free
+sqlite3_malloc
+sqlite3_open_v2
+sqlite3_prepare_v2
+sqlite3_step
+std::__throw_bad_alloc()
+std::__throw_length_error(char const*)
+std::__throw_logic_error(char const*)
+std::__throw_out_of_range(char const*)
+std::_List_node_base::hook(std::_List_node_base*)
+std::_List_node_base::transfer(std::_List_node_base*, std::_List_node_base*)
+std::_List_node_base::unhook()
+std::_Rb_tree_decrement(std::_Rb_tree_node_base*)
+std::_Rb_tree_increment(std::_Rb_tree_node_base const*)
+std::_Rb_tree_increment(std::_Rb_tree_node_base*)
+std::_Rb_tree_insert_and_rebalance(bool, std::_Rb_tree_node_base*, std::_Rb_tree_node_base*, std::_Rb_tree_node_base&)
+std::_Rb_tree_rebalance_for_erase(std::_Rb_tree_node_base*, std::_Rb_tree_node_base&)
+std::basic_ios<char, std::char_traits<char> >::widen(char) const
+std::basic_ostringstream<char, std::char_traits<char>, std::allocator<char> >::~basic_ostringstream()
+std::basic_ostringstream<char, std::char_traits<char>, std::allocator<char> >::basic_ostringstream(std::_Ios_Openmode)
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::~basic_string()
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(char const*, std::allocator<char> const&)
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(char const*, unsigned int, std::allocator<char> const&)
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(std::string const&)
+std::basic_stringbuf<char, std::char_traits<char>, std::allocator<char> >::str() const
+std::ios_base::Init::~Init()
+std::ios_base::Init::Init()
+std::ostream::operator<<(int)
+std::ostream& std::ostream::_M_insert<long>(long)
+std::string::_M_leak_hard()
+std::string::_M_mutate(unsigned int, unsigned int, unsigned int)
+std::string::_Rep::_M_destroy(std::allocator<char> const&)
+std::string::_Rep::_S_empty_rep_storage
+std::string::append(char const*, unsigned int)
+std::string::append(std::string const&)
+std::string::append(unsigned int, char)
+std::string::assign(char const*, unsigned int)
+std::string::assign(std::string const&)
+std::string::compare(char const*) const
+std::string::compare(std::string const&) const
+std::string::find(char const*, unsigned int, unsigned int) const
+std::string::find(char const*, unsigned int) const
+std::string::insert(unsigned int, std::string const&, unsigned int, unsigned int)
+std::string::operator[](unsigned int)
+std::string::push_back(char)
+std::string::reserve(unsigned int)
+std::string::resize(unsigned int, char)
+std::string::substr(unsigned int, unsigned int) const
+vglInitExtended
+vglSwapBuffers
+vglUseTripleBuffering
+vtable for __cxxabiv1::__class_type_info
+vtable for __cxxabiv1::__si_class_type_info
+vtable for __cxxabiv1::__vmi_class_type_info

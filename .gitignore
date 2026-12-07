@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------- game data (never commit)
+# iOS IPAs, their extracted payloads and anything derived from them (anti-DMCA).
+*.ipa
+*.zip
+Payload/
+*.app/
+extract_103/
+extract_105/
+nx/data/
+nx/hosttest/data/
+nx/hosttest/ironman2/
+game_app/
+rebase.bin
+binds.bin
+
+# ---------------------------------------------------------------- builds
+nx/shim/build/
+nx/hosttest/build/
+nx/tools/probe/build/
+nx/tools/probe/build-cmake/
+nx/tools/probe/sdl_audio_probe/build/
+nx/tools/vfpenc/build/
+src/build/
+src/tools/build/
+src/tools/build-cmake/
+src/tools/probe/build/
+src/tools/probe/sdl_audio_probe/build/
+build/
+*.o
+*.a
+*.elf
+*.velf
+*.self
+*.nro
+*.nacp
+*.map
+*.lst
+*.vpk
+eboot.bin
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+
+# ---------------------------------------------------------------- logs / run output
+nx/hosttest/host_log*.txt
+nx/hosttest/run*.txt
+nx/hosttest/trace.txt
+nx/hosttest/out.txt
+nx/hosttest/err.txt
+nx/hosttest/host_atexit.txt
+nx/hosttest/host_end.txt
+nx/hosttest/host_sig.txt
+nx/hosttest/diff.txt
+logs/
+*.log
+*.psp2dmp
+psp2core-*
+
+# ---------------------------------------------------------------- python / editors / OS
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.DS_Store
+*.swp
