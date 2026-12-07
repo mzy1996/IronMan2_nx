@@ -105,7 +105,9 @@ uint32_t nx_sys_dispatch(Cpu *c) {
 
     case NX_SYS_LOG: {
         const char *s = nx_gstr(a1);
-        nx_logf("[GUEST] %s", s);
+        // The thread tag makes it possible to tell which guest thread is doing what (the runtime has
+        // a main run loop plus the game/audio/background threads).
+        nx_logf("[GUEST] t=%05X %s", c->tpidruro >> 12, s);
         (void)a0;
         return 0;
     }

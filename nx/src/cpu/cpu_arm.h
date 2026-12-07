@@ -145,3 +145,19 @@ extern int g_nx_watch_count;
 int  nx_watch_add(uint32_t pc, int hits, int skip, int reg, int off, int words);
 int  nx_watch_load(const char *path); // returns the number of watches loaded, -1 if the file is absent
 void nx_watch_hit(Cpu *c, uint32_t pc);
+
+// Store watchpoints: log the pc/value of every store that writes a given guest address (use it to
+// find who sets a game global).  Line syntax in watches.txt:  store <addr> <hits>
+#define NX_MAX_STORE_WATCH 8
+typedef struct NxStoreWatch {
+    uint32_t addr;
+    int hits, seen;
+    int size; // width of the watched cell (1, 2 or 4)
+} NxStoreWatch;
+
+extern NxStoreWatch g_nx_store_watch[NX_MAX_STORE_WATCH];
+extern int g_nx_store_watch_count;
+
+int  nx_store_watch_add(uint32_t addr, int hits);
+void nx_store_watch_hit(Cpu *c, uint32_t addr, uint32_t val, int size);
+void nx_mem_watch_load(Cpu *c, uint32_t addr, uint32_t val, int size);

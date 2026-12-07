@@ -42,6 +42,16 @@ int nx_watch_load(const char *path) {
         char *p = line;
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '#' || *p == '\n' || !*p) continue;
+        if (!strncmp(p, "store", 5)) { // store watchpoint: store <addr> <hits>
+            char *end;
+            unsigned long addr = strtoul(p + 5, &end, 0);
+            long hits = strtol(end, &end, 0);
+            if (nx_store_watch_add((uint32_t)addr, (int)hits) == 0) {
+                n++;
+                nx_logf("[WATCH] store 0x%08lX hits=%ld", addr, hits);
+            }
+            continue;
+        }
         char *end;
         unsigned long pc = strtoul(p, &end, 0);
         int v[5];
@@ -64,6 +74,43 @@ int nx_watch_load(const char *path) {
     }
     fclose(f);
     return n;
+}
+
+// ---------------------------------------------------------------- store watchpoints
+NxStoreWatch g_nx_store_watch[NX_MAX_STORE_WATCH];
+int g_nx_store_watch_count;
+
+int nx_store_watch_add(uint32_t addr, int hits) {
+    if (g_nx_store_watch_count >= NX_MAX_STORE_WATCH) return -1;
+    NxStoreWatch *w = &g_nx_store_watch[g_nx_store_watch_count++];
+    w->addr = addr;
+    w->hits = hits;
+    w->seen = 0;
+    w->size = 4;
+    return 0;
+}
+
+void nx_store_watch_hit(Cpu *c, uint32_t addr, uint32_t val, int size) {
+    for (int i = 0; i < g_nx_store_watch_count; i++) {
+        NxStoreWatch *w = &g_nx_store_watch[i];
+        if (w->hits == 0) continue;
+        if (!(addr <= w->addr && w->addr < addr + (uint32_t)size)) continue;
+        w->seen++;
+        if (w->hits > 0) w->hits--;
+        nx_logf("[STORE] 0x%08X <- 0x%08X (%d B, pc=0x%08X lr=0x%08X sp=0x%08X r0=0x%08X r1=0x%08X r2=0x%08X)",
+                addr, val, size, c->last_pc, c->r[14], c->r[13], c->r[0], c->r[1], c->r[2]);
+    }
+}
+
+void nx_mem_watch_load(Cpu *c, uint32_t addr, uint32_t val, int size) {
+    for (int i = 0; i < g_nx_store_watch_count; i++) {
+        NxStoreWatch *w = &g_nx_store_watch[i];
+        if (w->hits == 0) continue;
+        if (!(addr <= w->addr && w->addr < addr + (uint32_t)size)) continue;
+        if (w->hits > 0) w->hits--;
+        nx_logf("[LOAD ] 0x%08X = 0x%08X (%d B, pc=0x%08X lr=0x%08X sp=0x%08X r0=0x%08X r1=0x%08X)",
+                addr, val, size, c->last_pc, c->r[14], c->r[13], c->r[0], c->r[1]);
+    }
 }
 
 void nx_watch_hit(Cpu *c, uint32_t pc) {

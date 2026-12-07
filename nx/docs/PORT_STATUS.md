@@ -727,3 +727,55 @@ Next (in order):
    at that point, so it must return YES - a number of Cocoa paths (run loop / locking) branch on it.
 3. Then the Flash menu (gameswf) load, the title screen, and the GLES2-vs-GLES1 question above.
 
+## Round 41 - the engine loop IS running; the missing piece is the present/swap
+
+Two new debugging tools made this measurable: **store/load watchpoints** (`store <addr> <hits>` in
+`nx/hosttest/watches.txt`, logged as `[STORE]`/`[LOAD ]` by `cpu_mem.c`) and **thread tags on every
+guest log line** (`[GUEST] t=A0CAD ...`, from the syscall layer) plus `nx/tools/whowrites.py`, which
+follows the Apple PIC idiom through the whole `__text` to list every access to a data address.
+
+Facts established:
+
+* The frame loop runs on the **game thread** (`ThreadRoutine` @ `0x52af8`), not on the main run loop:
+
+      0x52b08  bl GameStart()
+      0x52b60  bl ApplicationImpl::WantToQuit()
+      0x52c10  bl ApplicationImpl::Update()      <- loops
+      0x51d68  -> Game::DoFrame()  -> FrameUpdate(dt) + FrameRender()
+
+  Watchpoints with `skip` confirm hundreds of `Update`/`DoFrame`/`FrameRender` calls per run, and
+  `Display::BeginRender`/`EndRender` + `SceneMgr::Render()` run for each frame. So the game **is
+  rendering**; only 2 `-[EAGLContext presentRenderbuffer:]` calls happen in a whole run, which is why
+  the "frames presentados" counter stays at 2.
+
+* `-[AppController mainTimer_onUpdate]` (the only NSTimer, main thread, 0 s repeating) is **not** the
+  frame loop. Its gate global (image va `0x4f3a28`) is written only by `IgpSetbRestore` and by the
+  method itself, and it is `-1` in this build: it is the Gameloft **IGP store-restore** flag, not a
+  frame/state gate. `whowrites.py 0x4f3a28` gives the full list (4 accesses) in one command.
+
+* The game state machine *is* alive: `GameState`'s current-state pointer (image va `0x4f3924`) is set
+  to the `Game` object (`0x12128`) and `GameState::RenderCurrentState` reads `state->[8] == 3`, so it
+  takes the non-scene path (only state 1 draws the scene + the extra 2D overlay).
+
+* `Display::EndRender` (`0x5e808`) ends with `device->getVideoDriver()->endScene()` through the
+  driver vtable (tail call at `0x5e838` -> `0x9828547c`), and **that path never reaches
+  `presentRenderbuffer`**.
+
+* The only code that sends `presentRenderbuffer:` is `-[EAGLView swapBuffers]` (`0x5384c`) and the
+  game thread itself (`ThreadRoutine` @ `0x52c08`, with the selector cached in r10 at `0x52b14`).
+  Measured in a 20 s run: `Update` >= 201, `-[EAGLView swapBuffers]` **0**, `presentRenderbuffer`
+  **2** (both during startup). So the loop runs but the swap is skipped: the branch around
+  `0x52b78` (`ldrb r8,[r4]; cmp; beq 0x52bf8`) is not taking the present path.
+
+Next:
+1. The state never advances past 3, and state 3 draws nothing (hence draw calls stay at 2 even with
+   >= 200 `FrameRender` calls). Find the state setter (`GameState::SetCurrentState`-like) - `store`
+   watchpoint on `*(0x984F3924)+8` logs every write - and who is supposed to drive it (the loading
+   path that ends in `SoundManager`, then the gameswf menu load; no file is opened after
+   `Documents/save.cpd`, so the loader never starts).
+2. Instrument the present branch: watch `0x52b78`/`0x52b80` and dump `r4` + `[r4]` to see which flag
+   keeps the present path closed (it is set in the loop at `0x52bb0 str 1,[r5]` - probably a
+   "swap pending" handshake). Also inspect the Irrlicht iOS driver's `endScene` (`0x9828547c`).
+3. `-[NSThread isMultiThreaded]` must return YES (the Vox thread already exists by then).
+4. Then the Flash menu (gameswf) load, the title screen, and the GLES2-vs-GLES1 question above.
+

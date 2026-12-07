@@ -35,7 +35,9 @@ uint16_t cpu_ld16(Cpu *c, uint32_t a) {
 uint32_t cpu_ld32(Cpu *c, uint32_t a) {
     if (!nx_guest_ok(a, 4)) { bad_access(c, a, "load32"); return 0; }
     const uint8_t *p = nx_guest_ptr(a);
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    uint32_t v = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    if (g_nx_store_watch_count) nx_mem_watch_load(c, a, v, 4);
+    return v;
 }
 
 uint64_t cpu_ld64(Cpu *c, uint32_t a) {
@@ -48,11 +50,13 @@ uint64_t cpu_ld64(Cpu *c, uint32_t a) {
 
 void cpu_st8(Cpu *c, uint32_t a, uint8_t v) {
     if (!nx_guest_ok(a, 1)) { bad_access(c, a, "store8"); return; }
+    if (g_nx_store_watch_count) nx_store_watch_hit(c, a, v, 1);
     *(uint8_t *)nx_guest_ptr(a) = v;
 }
 
 void cpu_st16(Cpu *c, uint32_t a, uint16_t v) {
     if (!nx_guest_ok(a, 2)) { bad_access(c, a, "store16"); return; }
+    if (g_nx_store_watch_count) nx_store_watch_hit(c, a, v, 2);
     uint8_t *p = nx_guest_ptr(a);
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
@@ -60,6 +64,7 @@ void cpu_st16(Cpu *c, uint32_t a, uint16_t v) {
 
 void cpu_st32(Cpu *c, uint32_t a, uint32_t v) {
     if (!nx_guest_ok(a, 4)) { bad_access(c, a, "store32"); return; }
+    if (g_nx_store_watch_count) nx_store_watch_hit(c, a, v, 4);
     uint8_t *p = nx_guest_ptr(a);
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
