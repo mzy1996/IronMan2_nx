@@ -69,6 +69,7 @@ static int g_fbw = 320, g_fbh = 480;
 static int g_fb_dirty;
 static int g_tri_count;
 static int g_writes_fbo, g_writes_main;
+static int g_draws_fbo, g_draws_main, g_clears_fbo;
 
 static int g_viewport[4] = {0, 0, 320, 480};
 static int g_scissor[4] = {0, 0, 320, 480};
@@ -229,6 +230,7 @@ void glScissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 void glClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { g_clear[0] = r, g_clear[1] = g, g_clear[2] = b, g_clear[3] = a; }
 void glClear(GLbitfield mask) {
     TRACE("Clear 0x%X target=%s", mask, g_fb == g_main_fb ? "main" : "fbo");
+    if (g_fb != g_main_fb) g_clears_fbo++;
     uint32_t c = ((uint32_t)(g_clear[3] * 255) << 24) | ((uint32_t)(g_clear[2] * 255) << 16) |
                  ((uint32_t)(g_clear[1] * 255) << 8) | (uint32_t)(g_clear[0] * 255);
     for (int y = 0; y < g_fbh; y++)
@@ -638,7 +640,11 @@ static float read_f(GLenum type, const uint8_t *p) {
 }
 
 static int fetch_vertex(int i, vtx *o) {
-    if (!g_va.on || !g_va.ptr) return 0;
+    // El runtime invitado cachea el estado de los arrays de cliente y no siempre vuelve a activarlos,
+    // asi que un puntero valido basta: en la practica el juego siempre llama a glVertexPointer antes.
+    { const void *vb = resolve_ptr(g_va.ptr, g_va.buf); if (!g_va.ptr || !vb) { static int d; if (d < 6) { d++;
+        nx_logf("[GLSOFT] fetch-FALLO i=%d ptr=%p on=%d buf=%u vbase=%p", i, g_va.ptr, g_va.on, g_va.buf, vb); } } }
+    if (!g_va.ptr) return 0;
     const uint8_t *vbase = (const uint8_t *)resolve_ptr(g_va.ptr, g_va.buf);
     if (!vbase) return 0;
     int vsz = g_va.size ? g_va.size : 3;
@@ -659,12 +665,9 @@ static int fetch_vertex(int i, vtx *o) {
     // El juego entrega una proyeccion cuyo w-row es cero (ver PORT_STATUS 63): en GL eso mandaria
     // todos los vertices al infinito.  Con NX_GLFORTHW=1 se asume w=1 para poder ver el resto del
     // pipeline (diagnostico, no semantica de GL).
-    if (fabsf(c[3]) < 1e-6f) {
-        static int hw = -1;
-        if (hw < 0) hw = getenv("NX_GLFORTHW") ? 1 : 0;
-        if (hw) c[3] = 1.0f;
-    }
-    if (fabsf(c[3]) < 1e-9f) return 0;
+    // El juego entrega matrices de proyeccion 2D cuya fila w es 0 (ver PORT_STATUS 63); en GL eso
+    // manda todo al infinito, pero la intencion es una proyeccion ortografica, donde w = 1.
+    if (fabsf(c[3]) < 1e-6f) c[3] = 1.0f;
     float ndc_x = c[0] / c[3], ndc_y = c[1] / c[3], ndc_z = c[2] / c[3];
     o->x = g_viewport[0] + (ndc_x * 0.5f + 0.5f) * g_viewport[2];
     o->y = g_viewport[1] + (ndc_y * 0.5f + 0.5f) * g_viewport[3];
@@ -859,6 +862,7 @@ static void raster_tri(const vtx *a, const vtx *b, const vtx *c) {
 }
 
 static void draw_range(GLenum mode, const int *idx, int n) {
+    { static int d; if ((d++ % 200) == 0) { vtx t0; int ok = fetch_vertex(idx[0], &t0); nx_logf("[GLSOFT] draw_range mode=0x%04X n=%d idx=%d,%d,%d,%d ok0=%d v0=(%.1f,%.1f)", mode, n, idx[0], n>1?idx[1]:-1, n>2?idx[2]:-1, n>3?idx[3]:-1, ok, t0.x, t0.y); } }
     vtx v[3];
     {
         static int d;
@@ -906,6 +910,7 @@ static void draw_range(GLenum mode, const int *idx, int n) {
 void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     { static int on, off, late, logged;
       if (g_va.on) on++; else off++;
+      if (g_bound_fbo) g_draws_fbo++; else g_draws_main++;
       // Muestrear las llamadas de la segunda mitad de la ejecucion (ya sin el arranque).
       if (on + off > 400 && logged < 24) {
           logged++;
@@ -930,6 +935,7 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 }
 
 void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
+    { static int a, b; if (g_bound_fbo) a++; else b++; static int d; if ((d++ % 200) == 0) nx_logf("[GLSOFT] DrawElements fbo=%d count=%d mode=0x%04X va=%d ptr=%p vbuf=%u avbuf=%u ebuf=%u idx=%p", a, count, mode, g_va.on, g_va.ptr, g_va.buf, g_bound_array_buf, g_bound_elem_buf, indices); }
     TRACE("DrawElements mode=0x%04X count=%d verts=%d target=%s", mode, count, g_va.on, g_fb == g_main_fb ? "main" : "fbo");
     if (count <= 0 || !indices || count > 65536) return;
     const void *ibase = resolve_ptr(indices, g_bound_elem_buf);
@@ -972,9 +978,9 @@ void nx_gl_soft_present(void) {
         static int dbg;
         if ((dbg++ % 300) == 0) {
             soft_tex *t = tex_find(g_bound_tex);
-            nx_logf("[GLSOFT] present tris=%d wfbo=%d wmain=%d fbo=%u target=%s bound_tex=%u (%dx%d) clear=%.2f,%.2f,%.2f",
-                    g_tri_count, g_writes_fbo, g_writes_main, g_bound_fbo, g_fb == g_main_fb ? "main" : "fbo", g_bound_tex, t ? t->w : 0,
-                    t ? t->h : 0, g_clear[0], g_clear[1], g_clear[2]);
+            nx_logf("[GLSOFT] tris=%d wfbo=%d wmain=%d drawsfbo=%d drawsmain=%d clearsfbo=%d fbo=%u %s tex=%u (%dx%d)",
+                    g_tri_count, g_writes_fbo, g_writes_main, g_draws_fbo, g_draws_main, g_clears_fbo, g_bound_fbo, g_fb == g_main_fb ? "main" : "fbo", g_bound_tex, t ? t->w : 0,
+                    t ? t->h : 0);
         }
     }
     { static int d; if (d < 3) { d++; soft_tex *tx = tex_find(g_bound_tex); if (tx && tx->rgba) { char pth[128]; snprintf(pth,sizeof pth,"gldump/tex_%u_%dx%d.ppm", tx->id, tx->w, tx->h); FILE *fp=fopen(pth,"wb"); if(fp){ fprintf(fp,"P6\n%d %d\n255\n",tx->w,tx->h); for(int i=0;i<tx->w*tx->h;i++){uint32_t p2=tx->rgba[i];uint8_t rgb[3]={(uint8_t)((p2>>16)&255),(uint8_t)((p2>>8)&255),(uint8_t)(p2&255)};fwrite(rgb,1,3,fp);} fclose(fp);} } } }

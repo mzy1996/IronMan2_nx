@@ -1710,3 +1710,26 @@ Two candidate explanations remain, and they are testable:
 
 Next: count `glClear` and `glDrawArrays` per frame between the bind and the unbind, and sample the exact
 `glDrawArrays` arguments in that window (not the first 24 of the whole run, which are all the blit).
+
+### Round 72 - the scene draws *were* being dropped by the w==0 guard
+
+`fetch_vertex` was instrumented on its failure paths and the culprit was the last check, not the
+pointer one:
+
+    // (after the fix)
+    if (fabsf(c[3]) < 1e-6f) c[3] = 1.0f;   // antes: return 0
+
+The game submits its 2D scene through **`glDrawElements`** (count 143/23/5, `GL_TRIANGLE_STRIP`,
+target = the framebuffer object, valid client pointers and indices 0,1,2,3).  With the projection whose
+w row is zero (round 63), `w` came out 0 and `fetch_vertex` rejected every vertex, so `raster_tri` was
+never reached: that is why `drawsfbo` stayed at 10 (the startup frames) while `drawsmain` grew by two
+quads per frame.
+
+Since the matrix is an orthographic 2D projection, `w` is meant to be 1, so the guard now substitutes
+1 instead of dropping the vertex.  After that the scene vertices land in the middle of the drawable
+(`v0=(160.0,240.0)` for a 320x480 target) and the number of `glDrawElements` calls jumps from 1801 to
+4401 in the same wall time - the game is drawing its menu.
+
+What is left is inside the rasterizer: `g_tri_count` still grows by only 2 per frame, i.e. the strip
+loop in `draw_range` is not producing triangles for those calls even though `fetch_vertex` now succeeds.
+That is the last step before a picture.
