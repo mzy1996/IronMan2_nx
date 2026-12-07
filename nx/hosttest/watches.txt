@@ -1,0 +1,2 @@
+# return address of the CF call inside the import thunk: dump the stack to find the game caller
+0x90024658 2 0 13 0 16

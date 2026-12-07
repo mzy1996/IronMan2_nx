@@ -1106,3 +1106,30 @@ Next:
    from the Vox thread must reach them.
 3. Compare with `src/port_progress.md`: the Vita port also stubs MPMediaLibrary/MPMusicPlayerController,
    so the difference is likely in the notification/run-loop plumbing, not in the audio stub itself.
+
+## Round 52 - the Switch build (.nro) links
+
+The Switch platform layer is in place and `make` in `nx/` produces **`ironman2.nro`** (5.9 MB):
+
+* `nx/src/host/nx_plat_switch.c` - the `nx_plat_*` interface on libnx: 768 MB guest arena, log to
+  `sdmc:/switch/ironman2/log.txt`, `svcGetSystemTick()` time, `svcSleepThread()`, guest threads via
+  `threadCreate()`/`threadStart()` (each running the interpreter, host stack allocated separately),
+  the file system through libnx's devoptabs (`sdmc:` paths), zlib from portlibs (CgBI PNG), and the
+  EGL/GLES1 lifecycle (`nx_gl_host` op 0 = create display/context/surface, op 1 = `eglSwapBuffers`).
+* `nx/src/host/main_switch.c` - `.nro` entry: services, arena, `shim.elf` load, interpreter run, and
+  a console that stays up with the last log lines.
+* `nx/Makefile` - devkitA64 + libnx + mesa GLES1 (`-lGLESv1_CM -lEGL -lglapi -ldrm_nouveau -lz -lnx`),
+  host-test sources excluded, `LD`/`NM` pinned to devkitA64 (a host `ld` in PATH otherwise interprets
+  `-mtp=soft` as `-m tp=soft`).
+* 17 GL entry points that `libGLESv1_CM.a` does not export (OES FBO, vertex arrays, GLES2 leftovers)
+  are now resolved lazily with `eglGetProcAddress` in `nx_plat_switch.c` (PORT_STATUS round 19 had
+  flagged this gap).
+
+SD card layout expected by the `.nro`:
+
+    sdmc:/switch/ironman2/shim.elf        (nx/shim/build/shim.elf)
+    sdmc:/switch/ironman2/game_app/       (decrypted IronMan2.app payload)
+    sdmc:/switch/ironman2/rebase.bin binds.bin nib.txt   (from src/tools/ios_prep.py et al.)
+
+This build is compile-verified only (no hardware run yet). The logic blocker of round 51 (the game
+waiting after `SoundManager`) is unaffected and still the next debugging target on the host harness.

@@ -2178,6 +2178,7 @@ static void nc_addObserver(id self, SEL _c, id obs, SEL sel, id name, id obj) {
     o->sel = sel_registerName(sel);
     o->object = obj;
     snprintf(o->name, sizeof(o->name), "%s", name ? ns_cstr(name) : "");
+    { static int d; if (d < 40) { d++; l_info("notif obs %s sel=%s", o->name, (const char *)o->sel); } }
     l_debug("NSNotificationCenter: %s observa %s", class_getName(object_getClass(obs)), o->name);
 }
 static void nc_removeObserver(id self, SEL _c, id obs) {
@@ -2195,6 +2196,7 @@ static void nc_removeObserverNamed(id self, SEL _c, id obs, id name, id obj) {
             i++;
 }
 void ns_post_notification(const char *name, id object, id userInfo) {
+    { static int d; if (d < 60) { d++; l_info("notif post %s", name); } }
     ns_notif *n = objc_alloc(c_NSNotification);
     n->name = ns_string_new(name);
     n->object = objc_retain(object);
