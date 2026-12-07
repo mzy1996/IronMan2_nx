@@ -1688,3 +1688,25 @@ side - which produced the NaN and the wrong matrices - is now clean.
 State of the port after round 69's fix: the game boots, runs its state machine, renders at a plausible
 rate (1807 frames in 40 s), the asset pipeline works, and the remaining work for a visible frame is
 tracking down why the scene draws produce no triangles in the host GL layer.
+
+### Round 71 - the framebuffer object is bound correctly, but **nothing is drawn while it is**
+
+`rt_bind_fbo` was instrumented and works: `glBindFramebuffer(1)` finds FBO 1, `glFramebufferTexture2D`
+attached texture 1, and `tex_find(1)` returns a live texture, so the render target really is the
+attachment.  And the game does bind it constantly (half of ~2000 bind calls pass `id != 0`), alternating
+`1` and `0` every frame.
+
+Yet `wfbo` stays 0 and every sampled draw reports `target=main`:
+
+    [GLSOFT] draw mode=0x0005 count=4 va=1 buf=0 stride=0 sz=2 target=main b0=ok   (x24)
+
+So the game **clears the framebuffer object and draws nothing into it**, then unbinds it and blits the
+(empty) texture to the window.  That is why the screen is black even though the interpreter, the
+matrices and the vertex data are now all correct.
+
+Two candidate explanations remain, and they are testable:
+1. the scene geometry never reaches `glDrawArrays` at all (some other submission path), or
+2. it reaches it but while a state we mishandle makes `draw_range` produce no triangles.
+
+Next: count `glClear` and `glDrawArrays` per frame between the bind and the unbind, and sample the exact
+`glDrawArrays` arguments in that window (not the first 24 of the whole run, which are all the blit).

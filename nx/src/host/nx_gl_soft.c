@@ -321,11 +321,13 @@ static void rt_bind_fbo(void) {
     soft_fbo *f = NULL;
     for (int i = 0; i < 64; i++)
         if (g_fbo[i].id == g_bound_fbo) f = &g_fbo[i];
+    { static int d; if (d < 6 && g_bound_fbo) { d++; nx_logf("[GLSOFT] rt_bind_fbo id=%u f=%p color_tex=%u", g_bound_fbo, (void*)f, f ? f->color_tex : 0); } }
     if (!g_bound_fbo || !f || !f->color_tex) {
         rt_bind_main();
         return;
     }
     soft_tex *t = tex_find(f->color_tex);
+    { static int d; if (d < 6) { d++; nx_logf("[GLSOFT] rt_bind_fbo tex_find(%u)=%p", f->color_tex, (void*)t); } }
     if (!t) {
         rt_bind_main();
         return;
@@ -364,10 +366,10 @@ void glDeleteFramebuffers(GLsizei n, const GLuint *ids) {
 void glBindFramebuffer(GLenum target, GLuint id) {
     (void)target;
     {
-        static int d;
-        if (d < 12) {
-            d++;
-            nx_logf("[GLSOFT] BindFramebuffer %u", id);
+        static int d, nz;
+        if (id) nz++;
+        if ((d++ % 200) == 0) nx_logf("[GLSOFT] BindFramebuffer %u (llamadas=%d, con fbo!=0: %d)", id, d, nz);
+        if (0) {
         }
     }
     g_bound_fbo = id;
@@ -902,8 +904,16 @@ static void draw_range(GLenum mode, const int *idx, int n) {
 }
 
 void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
-    { static int on, off, dbag; if (dbag < 1) { dbag++; nx_logf("[GLSOFT] primer DrawArrays: va_on=%d count=%d", g_va.on, count); } if (g_va.on) on++; else off++;
-      static int tick; if ((++tick & 0xFF) == 0) nx_logf("[GLSOFT] draws va_on=%d va_off=%d", on, off); }
+    { static int on, off, late, logged;
+      if (g_va.on) on++; else off++;
+      // Muestrear las llamadas de la segunda mitad de la ejecucion (ya sin el arranque).
+      if (on + off > 400 && logged < 24) {
+          logged++;
+          const uint8_t *b0 = (const uint8_t *)resolve_ptr(g_va.ptr, g_va.buf);
+          nx_logf("[GLSOFT] draw mode=0x%04X count=%d va=%d buf=%u stride=%d sz=%d target=%s b0=%s",
+                  mode, count, g_va.on, g_va.buf, g_va.stride, g_va.size,
+                  g_fb == g_main_fb ? "main" : "fbo", b0 ? "ok" : "null");
+      } }
     TRACE("DrawArrays mode=0x%04X count=%d verts=%d tex=%d target=%s", mode, count, g_va.on, g_texture_2d && g_bound_tex, g_fb == g_main_fb ? "main" : "fbo");
     static int dbg;
     if (dbg < 8) {
