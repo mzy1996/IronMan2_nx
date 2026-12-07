@@ -50,7 +50,7 @@ static const CGAffineTransform IDENTITY = {1, 0, 0, 1, 0, 0};
 static objc_class *c_UIApplication, *c_UIView, *c_UIWindow, *c_CALayer, *c_CAEAGLLayer, *c_EAGLContext, *c_UIScreen,
     *c_UIDevice, *c_UIAccelerometer, *c_UIAcceleration, *c_UITouch, *c_UIEvent, *c_UIImage, *c_UIColor, *c_UIFont,
     *c_UIAlertView, *c_UITextField, *c_UIViewController, *c_MPMoviePlayerController, *c_MPMusicPlayerController,
-    *c_UINibDecoder;
+    *c_MPMediaLibrary, *c_UINibDecoder;
 static id the_app, app_delegate, main_screen, cur_device, accel_obj;
 
 // ================================================================ UIView / CALayer
@@ -1132,6 +1132,11 @@ static const nmethod mpmovie_i[] = {
     NM("playbackState", mp_state), NM("setInitialPlaybackTime:", v_noop), {0}};
 static const nmethod mpmusic_c[] = {
     NM("iPodMusicPlayer", mp_player), NM("applicationMusicPlayer", mp_player), {0}};
+static id mp_media_default(id cls, SEL _c) { return AR(objc_alloc(c_MPMediaLibrary)); }
+static const nmethod mpmedia_c[] = {NM("defaultMediaLibrary", mp_media_default), {0}};
+static const nmethod mpmedia_i[] = {
+    NM("setFilteringEnabled:", v_noop), NM("beginGeneratingLibraryChangeNotifications", v_noop),
+    NM("endGeneratingLibraryChangeNotifications", v_noop), {0}};
 static const nmethod mpmusic_i[] = {
     NM("playbackState", mp_state), NM("stop", v_noop), NM("pause", v_noop), NM("play", v_noop),
     NM("nowPlayingItem", ui_nil), NM("setQueueWithItemCollection:", v_noop), NM("setQueueWithQuery:", v_noop),
@@ -1624,6 +1629,7 @@ void uikit_init(void) {
     c_UITextField = objc_define("UITextField", "UIView", sizeof(text_field), uitf_i, NULL);
     c_MPMoviePlayerController = objc_define("MPMoviePlayerController", "NSObject", 4, mpmovie_i, NULL);
     c_MPMusicPlayerController = objc_define("MPMusicPlayerController", "NSObject", 4, mpmusic_i, mpmusic_c);
+    c_MPMediaLibrary = objc_define("MPMediaLibrary", "NSObject", 4, mpmedia_i, mpmedia_c);
     c_UINibDecoder = objc_define("UINibDecoder", "NSObject", sizeof(nib_coder), NULL, NULL);
     c_GLKView = objc_define("GLKView", "UIView", 4, glkview_i, NULL);
     c_GLKViewController = objc_define("GLKViewController", "UIViewController", 4, glkvc_i, NULL);

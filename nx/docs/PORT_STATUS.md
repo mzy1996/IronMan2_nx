@@ -1077,3 +1077,32 @@ Next:
    `NSNotificationCenter` notification the game is waiting on.
 2. Compare against `src/port_progress.md` (the working Vita log) around the same point - the Vita port
    also had to deal with `MPMediaLibrary`/`MPMusicPlayerController` being stubs.
+
+## Round 51 - correct floats expose a new wait after SoundManager
+
+With the `vmov` fix in place the message trace (`NX_OBJC_TRACE=1`, now logs every non-UI-timer message,
+400 max) ends like this and then the game thread idles in its run loop:
+
+    msg VoxiPodNotificationHandler [setLibraryCallback:]
+    msg MPMediaLibrary [defaultMediaLibrary]      <- was an unimplemented class method (nil)
+    msg EAGLContext [presentRenderbuffer:]
+
+Added a minimal `MPMediaLibrary` class (`defaultMediaLibrary` returns an instance, plus no-op
+setFilteringEnabled/begin/endGeneratingLibraryChangeNotifications) so the audio path gets an object
+instead of nil. No behavioural change yet: the game still stops after `SoundManager constructor..` and
+waits in `CFRunLoopRunInMode` on the game thread.
+
+Also tried without effect: polling the secondary run loop, firing timers regardless of their owning
+thread, clamping `CFRunLoopRunInMode`'s interval (50 ms). The wait is not a busy-loop problem: the
+game is waiting for an event (audio/IPod callback or a menu-load completion notification) that this
+HLE never delivers.
+
+Next:
+1. Dump what the game actually waits on: watch `ns_timer_schedule`/`performSelector:afterDelay:` to see
+   whether a timer is scheduled *on the game thread* right before the wait, and whether the Vox thread
+   posts any `NSNotificationCenter` notification afterwards.
+2. Check the `-[NSNotificationCenter addObserver:selector:name:object:]` implementation: the game
+   registers three observers around this point (state/song/library callbacks) - a notification posted
+   from the Vox thread must reach them.
+3. Compare with `src/port_progress.md`: the Vita port also stubs MPMediaLibrary/MPMusicPlayerController,
+   so the difference is likely in the notification/run-loop plumbing, not in the audio stub itself.
