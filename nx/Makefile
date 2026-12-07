@@ -28,6 +28,15 @@ INCLUDES    :=
 APP_TITLE   := Iron Man 2 (interprete ARMv6)
 APP_AUTHOR  := mzy1996
 APP_VERSION := 0.1
+# Icono del .nro: 256x256 JPEG generado a partir del iTunesArtwork del IPA (tools/make_icon.py).
+# NROFLAGS vacio hacia que elf2nro no metiera ni icono ni NACP (se usaban los defaults de libnx).
+# El icono se genera con tools/make_icon.py a partir del iTunesArtwork del IPA y NO se versiona
+# (arte de Marvel/Gameloft).  Si no existe, se compila igual sin icono propio.
+APP_ICON    := $(TOPDIR)/$(TARGET).jpg
+NROFLAGS    := --nacp=$(TOPDIR)/$(TARGET).nacp
+ifneq ($(wildcard $(APP_ICON)),)
+NROFLAGS    += --icon=$(APP_ICON)
+endif
 
 ARCH        := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS      := -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES)
@@ -50,6 +59,7 @@ EXCLUDE     := main_host.c nx_plat_host.c nx_gl_null.c nx_gl_host.c nx_gl_soft.c
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 
 export OUTPUT   := $(CURDIR)/$(TARGET)
+export TOPDIR   := $(CURDIR)
 export TOPDIR   := $(CURDIR)
 export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
 export DEPSDIR  := $(CURDIR)/$(BUILD)
@@ -74,6 +84,10 @@ clean:
 else
 $(OUTPUT).nro : $(OUTPUT).elf
 $(OUTPUT).elf : $(OFILES)
+
+# elf2nro recibe --nacp, pero la regla generica de switch_rules no declara la dependencia: sin esto
+# el .nacp no existe y la compilacion falla con "Failed to open input nacp!".
+$(OUTPUT).nro : $(TOPDIR)/$(TARGET).nacp
 
 %.o : %.c
 	@echo $(notdir $<)

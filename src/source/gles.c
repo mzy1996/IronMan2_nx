@@ -498,6 +498,14 @@ static void g_glLoadIdentity(void) {
     memcpy(palette[cur_palette], id, sizeof(id));
 }
 static void g_glLoadMatrixf(const GLfloat *m) {
+    {   // quien llama a glLoadMatrixf (direccion de retorno dentro del juego)
+        static int d;
+        if (d < 24 && m && m[15] == 0.0f) {
+            d++;
+            void *ra = __builtin_return_address(0);
+            l_info("LoadMatrixf desde %p  m0=%g m5=%g m12=%g m15=%g", ra, m[0], m[5], m[12], m[15]);
+        }
+    }
     if (trace_frame && trace_n < 40)
         l_info("TRACE LoadMatrixf [%.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f]",
                m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);

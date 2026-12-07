@@ -12,6 +12,9 @@ nx/hosttest/ironman2/
 game_app/
 rebase.bin
 binds.bin
+# icono del .nro generado desde el iTunesArtwork del IPA (tools/make_icon.py)
+nx/ironman2.jpg
+*.nacp
 
 # ---------------------------------------------------------------- builds
 nx/shim/build/
