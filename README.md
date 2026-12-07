@@ -29,9 +29,11 @@ loop and **the game's own frame loop** all run: `ApplicationImpl::Update` -> `Ga
 in id 3 (which draws nothing) and the EAGL present is only issued twice at startup, so frames/draws do
 not advance (see [`nx/docs/PORT_STATUS.md`](nx/docs/PORT_STATUS.md), rounds 40-41).
 
-Still missing: the Switch platform layer (`nx_plat_switch.c`: libnx + EGL/GLES1, audren/SDL2 audio,
-pad input, `sdmc:` paths), the `.nro` build, real audio mixing, and performance work (a plain
-interpreter is several times slower than the game needs).
+Still missing: the game-side blocker of [`nx/docs/PORT_STATUS.md`](nx/docs/PORT_STATUS.md) round 51
+(the game waits in its run loop after the audio setup), real audio mixing, pad input mapping, and
+performance work (a plain interpreter is several times slower than the game needs). The Switch build
+itself (`ironman2.nro`) already links: `nx_plat_switch.c` (libnx, EGL/GLES1, `sdmc:` paths, zlib) plus
+the `.nro` entry point.
 
 ## Quick checks
 
@@ -45,6 +47,13 @@ cd nx/shim && make
 
 # host harness: runs the guest runtime on the interpreter with a null GL backend
 cd ../hosttest && bash build_host.sh && bash run_host.sh
+```
+
+Switch build (devkitPro with devkitA64 + libnx + mesa GLES1, the same stack as `nx/tools/probe`):
+
+```bash
+export DEVKITPRO=/opt/devkitpro
+cd nx && make            # -> ironman2.nro
 ```
 
 `run_host.sh` copies the harness to a local temp directory before running it: msys2/Cygwin binaries
